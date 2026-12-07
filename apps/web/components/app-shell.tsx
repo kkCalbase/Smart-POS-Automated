@@ -30,8 +30,9 @@ export function useMe(): Session {
 const NAV: { href: string; label: string; permission?: string }[] = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/products", label: "Products", permission: "catalog.view" },
+  { href: "/stock", label: "Stock", permission: "catalog.view" },
   { href: "/staff", label: "Staff", permission: "users.manage" },
-   { href: "/settings", label: "Settings", permission: "settings.manage" },
+  { href: "/settings", label: "Settings", permission: "settings.manage" },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {

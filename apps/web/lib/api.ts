@@ -129,3 +129,54 @@ export interface ImportResult {
   unchanged: number;
   errors: { row: number; message: string }[];
 }
+
+
+export interface StockItem {
+  product: { id: string; name: string; sku: string | null; barcode: string | null; unit: Unit; category: string | null };
+  qtyMilli: number;
+  reorderLevelMilli: number;
+  status: "OK" | "LOW" | "OUT";
+  /** only sent to people with finance.view_cost */
+  valueCents?: number | null;
+}
+
+export interface StockList {
+  items: StockItem[];
+  total: number;
+  summary: { products: number; low: number; out: number; valueCents?: number };
+}
+
+export interface StockReceiptSummary {
+  id: string;
+  number: string;
+  supplierName: string | null;
+  supplierRef: string | null;
+  receivedBy: string | null;
+  lines: number;
+  totalCostCents?: number | null;
+  createdAt: string;
+}
+
+export interface StockReceipt {
+  id: string;
+  number: string;
+  branchId: string;
+  supplierName: string | null;
+  supplierRef: string | null;
+  note: string | null;
+  receivedBy: string | null;
+  createdAt: string;
+  lines: { productId: string; name: string; unit: Unit; qtyMilli: number; unitCostCents?: number | null }[];
+}
+
+export interface StockMovement {
+  id: number;
+  kind: "RECEIVE" | "ADJUST" | "SALE" | "RETURN" | "TRANSFER_IN" | "TRANSFER_OUT";
+  changeMilli: number;
+  balanceAfterMilli: number;
+  reason: string | null;
+  note: string | null;
+  receiptNumber: string | null;
+  user: string | null;
+  createdAt: string;
+}
