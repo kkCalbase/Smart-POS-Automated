@@ -243,8 +243,9 @@ export const sales = pgTable("sales", {
   status: text("status").notNull().default("COMPLETED"),
   voidedAt: ts("voided_at"),
   voidedBy: uuid("voided_by"),
-  voidReason: text("void_reason"),
+  voidReason: text("void_reason"), 
   createdAt: ts("created_at").notNull().defaultNow(),
+  shiftId: uuid("shift_id"),
 });
 
 export const saleLines = pgTable("sale_lines", {
@@ -272,4 +273,34 @@ export const salePayments = pgTable("sale_payments", {
   method: text("method").notNull(),
   amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
   reference: text("reference"),
+});
+
+
+export const shifts = pgTable("shifts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  cashierId: uuid("cashier_id").notNull(),
+  status: text("status").notNull().default("OPEN"),
+  openingFloatCents: bigint("opening_float_cents", { mode: "number" }).notNull(),
+  openedAt: ts("opened_at").notNull().defaultNow(),
+  closedAt: ts("closed_at"),
+  closedBy: uuid("closed_by"),
+  expectedCashCents: bigint("expected_cash_cents", { mode: "number" }),
+  countedCashCents: bigint("counted_cash_cents", { mode: "number" }),
+  varianceCents: bigint("variance_cents", { mode: "number" }),
+  denominations: jsonb("denominations"),
+  closeNote: text("close_note"),
+  report: jsonb("report"),
+});
+
+export const shiftCashMovements = pgTable("shift_cash_movements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  shiftId: uuid("shift_id").notNull(),
+  kind: text("kind").notNull(),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  reason: text("reason").notNull(),
+  userId: uuid("user_id").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
 });

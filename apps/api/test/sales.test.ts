@@ -81,7 +81,11 @@ beforeAll(async () => {
   ownerB = await login("shop-b", "owner@b.test", "a-long-password");
   cashier = await login("shop-a", "cashier@a.test", "staff-password");
   storekeeper = await login("shop-a", "store@a.test", "staff-password");
-
+    // since Feature 6, selling needs an open shift
+  await call("POST", "/shifts", { token: cashier, body: { branchId: hq, openingFloatCents: 0 } });
+  await call("POST", "/shifts", { token: owner, body: { branchId: hq, openingFloatCents: 0 } });
+  await call("POST", "/shifts", { token: ownerB, body: { branchId: B.branchId, openingFloatCents: 0 } });
+  
   const add = async (key: string, body: Record<string, unknown>) => {
     p[key] = (await call("POST", "/products", { token: owner, body })).body.id;
   };
