@@ -210,3 +210,20 @@ button.till-complete { width: 100%; padding: 16px; font-size: 17px; }
   .print-area * { font-size: 11px !important; color: #000 !important; }
   .print-area .receipt-total, .print-area .receipt-total * { font-size: 12.5px !important; }
 }
+
+
+/*  cash-up */
+.open-shift { max-width: 560px; }
+.shift-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .shift-grid { grid-template-columns: 1fr; } }
+.count-grid { display: flex; flex-direction: column; gap: 6px; }
+.count-row { display: grid; grid-template-columns: 1fr 90px 130px; align-items: center; gap: 10px; font-weight: 500; }
+.count-row input { text-align: center; padding: 6px; }
+.count-row .num { text-align: right; }
+.count-total { border-top: 1px solid var(--line); padding-top: 8px; color: var(--navy); }
+.count-total strong { font-size: 18px; white-space: nowrap; }
+.shift-closed { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.shift-closed .receipt { width: 320px; }
+.variance.short { color: var(--danger); }
+.variance.over { color: #8a4b00; }
+.variance.exact { color: var(--good); }

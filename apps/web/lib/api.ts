@@ -221,3 +221,43 @@ export interface SalesDay {
     cashier: string | null; items: number; methods: PaymentMethod[]; createdAt: string;
   }[];
 }
+
+
+export type CashMovementKind = "PAY_IN" | "PAY_OUT" | "DROP";
+
+/** A shift and its figures. While a cashier's own shift is open the view is blind: no expected cash. */
+export interface Shift {
+  id: string;
+  branchId: string;
+  branchName: string;
+  cashierId: string;
+  cashier: string | null;
+  status: "OPEN" | "CLOSED";
+  blind: boolean;
+  openedAt: string;
+  closedAt: string | null;
+  closedBy: string | null;
+  openingFloatCents: number;
+  sales: {
+    count: number; voided: number; totalCents?: number; taxCents?: number; discountCents?: number;
+    byMethod?: Record<PaymentMethod, number>;
+  };
+  movements: { kind: CashMovementKind; amountCents: number; reason: string; user: string | null; createdAt: string }[];
+  payInsCents?: number;
+  payOutsCents?: number;
+  dropsCents?: number;
+  expectedCashCents?: number;
+  countedCashCents: number | null;
+  varianceCents: number | null;
+  denominations: { notes: Record<string, number>; coinsCents: number } | null;
+  closeNote: string | null;
+}
+
+export interface ShiftDay {
+  date: string;
+  items: {
+    id: string; status: Shift["status"]; cashier: string | null; openedAt: string; closedAt: string | null;
+    openingFloatCents: number; expectedCashCents: number | null; countedCashCents: number | null;
+    varianceCents: number | null; salesCount: number;
+  }[];
+}
