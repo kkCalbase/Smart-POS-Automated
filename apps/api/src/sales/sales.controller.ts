@@ -60,6 +60,12 @@ export class SalesController {
     const q = parseBody(ListQuery, query);
     return this.sales.list(ctx, q.branchId, q.date, q.limit);
   }
+    /** GET /sales/by-number/HQ-RCP-000123 */
+  @Get("by-number/:number")
+  @RequirePermission("sales.sell")
+  byNumber(@Ctx() ctx: RequestContext, @Param("number") number: string) {
+    return this.sales.findByNumber(ctx, number);
+  }
 
   @Get(":id")
   @RequirePermission("sales.sell")
@@ -78,3 +84,4 @@ export class SalesController {
     return { ...value, replayed };
   }
 }
+

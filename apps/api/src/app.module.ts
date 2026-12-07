@@ -12,6 +12,7 @@ import { ProductsModule } from "./products/products.module.js";
 import { StockModule } from "./stock/stock.module.js";
 import { SalesModule } from "./sales/sales.module.js";
 import { ShiftsModule } from "./shifts/shifts.module.js";
+import { RefundsModule } from "./refunds/refunds.module.js";
 
 @Global()
 @Module({})
@@ -35,9 +36,7 @@ export class AppModule {
   static forConfig(config: Config): DynamicModule {
     return {
       module: AppModule,
-            imports: [CoreModule.forConfig(config), TenancyModule, AuthModule, UsersModule,  SettingsModule,ProductsModule, StockModule, SalesModule, ShiftsModule 
-
-             ],
+            imports: [CoreModule.forConfig(config), TenancyModule, AuthModule, UsersModule,  SettingsModule,ProductsModule, StockModule, SalesModule, ShiftsModule , RefundsModule],
       controllers: [HealthController, BranchesController, AuditController],
     };
   }

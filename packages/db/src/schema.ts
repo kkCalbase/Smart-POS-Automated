@@ -304,3 +304,36 @@ export const shiftCashMovements = pgTable("shift_cash_movements", {
   userId: uuid("user_id").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
+
+
+export const refunds = pgTable("refunds", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  saleId: uuid("sale_id").notNull(),
+  number: text("number").notNull(),
+  shiftId: uuid("shift_id"),
+  refundedBy: uuid("refunded_by").notNull(),
+  reason: text("reason").notNull(),
+  restock: boolean("restock").notNull(),
+  method: text("method").notNull(),
+  reference: text("reference"),
+  netCents: bigint("net_cents", { mode: "number" }).notNull(),
+  taxCents: bigint("tax_cents", { mode: "number" }).notNull(),
+  totalCents: bigint("total_cents", { mode: "number" }).notNull(),
+  roundingCents: bigint("rounding_cents", { mode: "number" }).notNull().default(0),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const refundLines = pgTable("refund_lines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  refundId: uuid("refund_id").notNull(),
+  saleLineId: uuid("sale_line_id").notNull(),
+  productId: uuid("product_id").notNull(),
+  qtyMilli: bigint("qty_milli", { mode: "number" }).notNull(),
+  netCents: bigint("net_cents", { mode: "number" }).notNull(),
+  taxCents: bigint("tax_cents", { mode: "number" }).notNull(),
+  totalCents: bigint("total_cents", { mode: "number" }).notNull(),
+});
