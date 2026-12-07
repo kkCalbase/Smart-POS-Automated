@@ -40,16 +40,7 @@ export interface AdjustInput {
   note: string | null;
 }
 
-/**
- * Stock per branch (Feature 4). Rules enforced here, not in the screen:
- *  - every change is a row in the append-only stock_movements ledger, written in the
- *    same transaction as the running total, so the two can never disagree
- *  - totals are updated with a single atomic UPDATE ... RETURNING (or a row lock), so two
- *    tills or two storekeepers at once can never lose a change
- *  - an adjustment needs a reason and cannot take stock below zero
- *  - pieces, packs and boxes are whole numbers; kg, litres and metres may have decimals
- *  - buying costs are only seen and set by people with finance.view_cost
- */
+
 @Injectable()
 export class StockService {
   constructor(
@@ -58,7 +49,7 @@ export class StockService {
     @Inject(NumberingService) private readonly numbering: NumberingService,
   ) {}
 
-  // ------------------------------------------------------------------ levels
+  // levels
 
   list(ctx: RequestContext, query: StockListQuery) {
     return this.tdb.run(ctx, async (tx) => {
@@ -150,7 +141,7 @@ export class StockService {
     });
   }
 
-  // ---------------------------------------------------------------- receiving
+  // receiving
 
   /** Runs inside the idempotency transaction, so a double-click never receives a delivery twice. */
   async receive(tx: Tx, ctx: RequestContext, input: ReceiveInput) {
