@@ -24,7 +24,6 @@ export const DEFAULT_SEQUENCES: ReadonlyArray<{ docType: string; prefix: string 
   { docType: "QUOTATION", prefix: "QT-" },
   { docType: "PURCHASE_ORDER", prefix: "PO-" },
   { docType: "GRN", prefix: "GRN-" },
-  { docType: "GRN", prefix: "GRN-" },
   { docType: "RECEIPT", prefix: "RCP-" },
 
 ];
