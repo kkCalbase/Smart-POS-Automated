@@ -1,12 +1,14 @@
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException,
+import {
+  BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException,
 } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { cashRound, priceCart, type TaxCategory } from "@kyapta/money";
-import { branches, products, saleLines, salePayments, sales, tenants, users, type Tx } from "@kyapta/db";
+import { branches, products, saleLines, salePayments, sales, shifts, tenants, users, type Tx } from "@kyapta/db";
 import { TenantDb } from "../tenancy/tenant-db.service.js";
 import { AuditService } from "../tenancy/audit.service.js";
 import { NumberingService } from "../tenancy/numbering.service.js";
 import { StockService } from "../stock/stock.service.js";
+import { ShiftsService } from "../shifts/shifts.service.js";
 import type { RequestContext } from "../common/context.js";
 
 /** Kenya's standard VAT rate in basis points (16%). */
@@ -35,11 +37,13 @@ export class SalesService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
     @Inject(StockService) private readonly stock: StockService,
+    @Inject(ShiftsService) private readonly shifts: ShiftsService,
   ) {}
 
   /** Runs inside the idempotency transaction, so a double-tap on "Complete sale" never charges twice. */
   async create(tx: Tx, ctx: RequestContext, input: SaleInput) {
     const branch = await this.branch(tx, input.branchId);
+    const shiftId = await this.shifts.requireOpenShift(tx, ctx, branch.id);
     const [settings] = await tx.select({
       vatRegistered: tenants.vatRegistered, pricesIncludeTax: tenants.pricesIncludeTax,
       cashRoundingCents: tenants.cashRoundingCents,
@@ -105,7 +109,7 @@ export class SalesService {
     // 4. save it, numbered, and take the stock off
     const number = await this.numbering.next(tx, branch.code, "RECEIPT");
     const [sale] = await tx.insert(sales).values({
-      tenantId: ctx.tenantId, branchId: branch.id, number, cashierId: ctx.userId,
+      tenantId: ctx.tenantId, branchId: branch.id, number, cashierId: ctx.userId, shiftId,
       pricesIncludeTax: settings!.pricesIncludeTax, vatRegistered: settings!.vatRegistered,
       grossCents: cart.gross, discountCents: cart.discount, netCents: cart.net, taxCents: cart.tax,
       totalCents: cart.total, roundingCents: rounding, amountDueCents: amountDue,
@@ -190,10 +194,17 @@ export class SalesService {
 
   /** Runs inside the idempotency transaction. */
   async void(tx: Tx, ctx: RequestContext, id: string, reason: string) {
-    const [sale] = await tx.select({ id: sales.id, number: sales.number, status: sales.status, branchId: sales.branchId })
+    const [sale] = await tx.select({ id: sales.id, number: sales.number, status: sales.status, branchId: sales.branchId, shiftId: sales.shiftId })
       .from(sales).where(eq(sales.id, id)).for("update");
     if (!sale) throw new NotFoundException("Sale not found");
     if (sale.status === "VOIDED") throw new ConflictException(`${sale.number} is already voided`);
+    if (sale.shiftId) {
+      // the shift's cash has been counted and its report frozen: the money is no longer in that drawer
+      const [shift] = await tx.select({ status: shifts.status }).from(shifts).where(eq(shifts.id, sale.shiftId)).for("share");
+      if (shift?.status === "CLOSED") {
+        throw new ConflictException(`${sale.number} was in a shift that has been cashed up, so it can no longer be voided`);
+      }
+    }
 
     await tx.update(sales).set({ status: "VOIDED", voidedAt: new Date(), voidedBy: ctx.userId, voidReason: reason })
       .where(eq(sales.id, id));
@@ -212,7 +223,7 @@ export class SalesService {
     return this.detail(tx, id);
   }
 
-  // helpers
+  //  helpers
 
   private checkDiscount(ctx: RequestContext, discount: number, gross: number) {
     if (discount === 0) return;

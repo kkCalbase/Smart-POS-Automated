@@ -1,24 +1,33 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { cashRound, formatMoney, parseMoney, priceCart, type CartResult, type TaxCategory } from "@kyapta/money";
-import { api, ApiError, type Branch, type BusinessSettings, type PaymentMethod, type Product, type Sale } from "@/lib/api";
+import { api, ApiError, type Branch, type BusinessSettings, type PaymentMethod, type Product, type Sale, type Shift } from "@/lib/api";
 import { isWholeUnit, parseQtyInput, unitShort } from "@/lib/quantity";
 import { useMe } from "@/components/app-shell";
 import { ProductPicker } from "@/components/receive-goods";
 import { SaleReceipt } from "@/components/sale-receipt";
+import { OpenShiftForm } from "@/components/shift-forms";
 
+/** Kenya's standard VAT rate; the server applies the same rate and checks the total. */
 const VAT_BP = 1600;
-const BRANCH_KEY = "kyapta.till.branch";
 
 type Mode = PaymentMethod | "SPLIT";
 interface CartLine { product: Product; qty: string }
 
+/**
+ * The till. Scan or search to add products, take payment, print the receipt.
+ * Totals here use the same @kyapta/money code as the server, and the server
+ * re-prices the sale: if a price changed meanwhile, the sale is stopped.
+ */
 export default function TillPage() {
   const { can } = useMe();
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [branchId, setBranchId] = useState("");
+  // the open shift decides the branch; undefined while loading, null when there is none
+  const [shift, setShift] = useState<Shift | null | undefined>(undefined);
+  const branchId = shift?.branchId ?? "";
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discount, setDiscount] = useState("");
   const [mode, setMode] = useState<Mode>("CASH");
@@ -36,19 +45,25 @@ export default function TillPage() {
 
   useEffect(() => {
     api<BusinessSettings>("/settings").then(setSettings).catch(() => setError("Could not load business settings"));
-    api<Branch[]>("/branches").then((b) => {
-      setBranches(b);
-      let saved = "";
-      try { saved = localStorage.getItem(BRANCH_KEY) ?? ""; } catch { /* storage unavailable */ }
-      setBranchId(b.some((x) => x.id === saved) ? saved : b[0]?.id ?? "");
-    }).catch(() => setError("Could not load branches"));
+    api<Branch[]>("/branches").then(setBranches).catch(() => setError("Could not load branches"));
+    api<Shift | null>("/shifts/current").then(setShift).catch(() => setError("Could not load your shift"));
   }, []);
 
   useEffect(() => { if (done) newSaleButton.current?.focus(); }, [done]);
 
   if (!can("sales.sell")) return <div className="alert error">You do not have permission to sell.</div>;
+  if (shift === undefined) return <p className="muted">Loading…</p>;
+  if (shift === null) {
+    return (
+      <div className="stack" style={{ maxWidth: 560 }}>
+        <h1>Till</h1>
+        {error && <div className="alert error">{error}</div>}
+        {branches.length > 0 && <OpenShiftForm branches={branches} onOpened={(s) => { setShift(s); setError(null); }} />}
+      </div>
+    );
+  }
 
-  // totals
+  // ----------------------------------------------------------- totals
   const quantities = cart.map((l) => parseQtyInput(l.qty, l.product.unit));
   const discountCents = discount.trim() ? safeMoney(discount) : 0;
   let priced: CartResult | null = null;
@@ -72,7 +87,7 @@ export default function TillPage() {
   const roundingStep = settings?.cashRoundingCents ?? 0;
   const due = mode === "CASH" && roundingStep > 0 && priced ? cashRound(total, roundingStep).rounded : total;
 
-  //  payments
+  // ----------------------------------------------------------- payments
   const payments: { method: PaymentMethod; amountCents: number; reference: string | null }[] = [];
   let paymentProblem: string | null = null;
   if (mode === "CASH") {
@@ -106,7 +121,7 @@ export default function TillPage() {
   if (!paymentProblem && priced && change < 0) paymentProblem = `Short by ${formatMoney(-change)}`;
   const ready = Boolean(priced) && !priceError && !paymentProblem && !busy && branchId;
 
-  // actions
+  // ----------------------------------------------------------- actions
   function add(p: Product) {
     setError(null);
     setCart((c) => {
@@ -142,6 +157,10 @@ export default function TillPage() {
       });
       setDone(sale);
     } catch (err) {
+      if (err instanceof ApiError && (err.body as { code?: string } | null)?.code === "NO_OPEN_SHIFT") {
+        // the shift was closed meanwhile (for example by a manager): open a new one to carry on
+        setShift(await api<Shift | null>("/shifts/current"));
+      }
       if (err instanceof ApiError && err.status === 409 && err.message.startsWith("Prices have changed")) {
         // fetch the new prices so the cashier can read the new total to the customer
         const fresh = await Promise.all(cart.map((l) => api<Product>(`/products/${l.product.id}`)));
@@ -160,12 +179,10 @@ export default function TillPage() {
       <section className="till-cart card stack">
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2 style={{ margin: 0 }}>Sale</h2>
-          {branches.length > 1 ? (
-            <select value={branchId} style={{ width: "auto" }} disabled={cart.length > 0}
-              onChange={(e) => { setBranchId(e.target.value); try { localStorage.setItem(BRANCH_KEY, e.target.value); } catch { /* ignore */ } }}>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
-            </select>
-          ) : <span className="muted">{branches[0]?.name}</span>}
+          <span className="muted small">
+            {shift.branchName} · shift since {new Date(shift.openedAt).toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" })}
+            {" · "}<Link href="/shift">Cash-up</Link>
+          </span>
         </div>
 
         <ProductPicker onPick={add} />
