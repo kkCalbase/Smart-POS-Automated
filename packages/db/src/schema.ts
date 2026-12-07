@@ -217,6 +217,59 @@ export const stockMovements = pgTable("stock_movements", {
   reason: text("reason"),
   note: text("note"),
   receiptId: uuid("receipt_id"),
+  saleId: uuid("sale_id"),
   userId: uuid("user_id").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+
+export const sales = pgTable("sales", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  number: text("number").notNull(),
+  cashierId: uuid("cashier_id").notNull(),
+  pricesIncludeTax: boolean("prices_include_tax").notNull(),
+  vatRegistered: boolean("vat_registered").notNull(),
+  grossCents: bigint("gross_cents", { mode: "number" }).notNull(),
+  discountCents: bigint("discount_cents", { mode: "number" }).notNull().default(0),
+  netCents: bigint("net_cents", { mode: "number" }).notNull(),
+  taxCents: bigint("tax_cents", { mode: "number" }).notNull(),
+  totalCents: bigint("total_cents", { mode: "number" }).notNull(),
+  roundingCents: bigint("rounding_cents", { mode: "number" }).notNull().default(0),
+  amountDueCents: bigint("amount_due_cents", { mode: "number" }).notNull(),
+  paidCents: bigint("paid_cents", { mode: "number" }).notNull(),
+  changeCents: bigint("change_cents", { mode: "number" }).notNull().default(0),
+  status: text("status").notNull().default("COMPLETED"),
+  voidedAt: ts("voided_at"),
+  voidedBy: uuid("voided_by"),
+  voidReason: text("void_reason"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const saleLines = pgTable("sale_lines", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  saleId: uuid("sale_id").notNull(),
+  lineNo: integer("line_no").notNull(),
+  productId: uuid("product_id").notNull(),
+  name: text("name").notNull(),
+  unit: text("unit").notNull(),
+  qtyMilli: bigint("qty_milli", { mode: "number" }).notNull(),
+  unitPriceCents: bigint("unit_price_cents", { mode: "number" }).notNull(),
+  discountCents: bigint("discount_cents", { mode: "number" }).notNull().default(0),
+  taxCategory: text("tax_category").notNull(),
+  rateBp: integer("rate_bp").notNull(),
+  netCents: bigint("net_cents", { mode: "number" }).notNull(),
+  taxCents: bigint("tax_cents", { mode: "number" }).notNull(),
+  totalCents: bigint("total_cents", { mode: "number" }).notNull(),
+});
+
+export const salePayments = pgTable("sale_payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  saleId: uuid("sale_id").notNull(),
+  method: text("method").notNull(),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  reference: text("reference"),
 });

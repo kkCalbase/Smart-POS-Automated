@@ -1,7 +1,3 @@
-/**
- * Default system roles created for every new tenant (spec section 10).
- * Tenants can add custom roles later; system roles cannot be deleted.
- */
 export const DEFAULT_ROLES: Record<string, readonly string[]> = {
   Owner: [
     "sales.sell", "sales.discount_small", "sales.discount_large", "sales.refund", "sales.void",
@@ -28,4 +24,7 @@ export const DEFAULT_SEQUENCES: ReadonlyArray<{ docType: string; prefix: string 
   { docType: "QUOTATION", prefix: "QT-" },
   { docType: "PURCHASE_ORDER", prefix: "PO-" },
   { docType: "GRN", prefix: "GRN-" },
+  { docType: "GRN", prefix: "GRN-" },
+  { docType: "RECEIPT", prefix: "RCP-" },
+
 ];
