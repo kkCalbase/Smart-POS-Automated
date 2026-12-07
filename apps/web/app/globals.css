@@ -227,3 +227,8 @@ button.till-complete { width: 100%; padding: 16px; font-size: 17px; }
 .variance.short { color: var(--danger); }
 .variance.over { color: #8a4b00; }
 .variance.exact { color: var(--good); }
+
+
+/* ---------- refunds ---------- */
+.refund-form { border-top: 1px solid var(--line); padding-top: 12px; }
+.refund-form input.invalid { border-color: var(--danger); }
