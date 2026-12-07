@@ -156,7 +156,7 @@ export function ReceiveGoods({ branchId, canSeeCost, onCancel, onDone }: {
 }
 
 /** Type a name or scan a barcode. Enter picks the first match, which is how scanners finish. */
-function ProductPicker({ onPick }: { onPick: (p: Product) => void }) {
+export function ProductPicker({ onPick }: { onPick: (p: Product) => void }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Product[]>([]);
   const [message, setMessage] = useState<string | null>(null);

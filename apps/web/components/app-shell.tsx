@@ -29,6 +29,8 @@ export function useMe(): Session {
 /** Sidebar entries. `permission` hides an entry from people who can't use it. */
 const NAV: { href: string; label: string; permission?: string }[] = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/till", label: "Till", permission: "sales.sell" },
+  { href: "/sales", label: "Sales", permission: "sales.sell" },
   { href: "/products", label: "Products", permission: "catalog.view" },
   { href: "/stock", label: "Stock", permission: "catalog.view" },
   { href: "/staff", label: "Staff", permission: "users.manage" },

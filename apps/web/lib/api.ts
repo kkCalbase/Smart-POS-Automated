@@ -180,3 +180,44 @@ export interface StockMovement {
   user: string | null;
   createdAt: string;
 }
+
+
+export type PaymentMethod = "CASH" | "MPESA" | "CARD";
+
+export interface Sale {
+  id: string;
+  number: string;
+  branchId: string;
+  branchCode: string;
+  branchName: string;
+  cashier: string | null;
+  status: "COMPLETED" | "VOIDED";
+  pricesIncludeTax: boolean;
+  vatRegistered: boolean;
+  grossCents: number;
+  discountCents: number;
+  netCents: number;
+  taxCents: number;
+  totalCents: number;
+  roundingCents: number;
+  amountDueCents: number;
+  paidCents: number;
+  changeCents: number;
+  voidedAt: string | null;
+  voidReason: string | null;
+  createdAt: string;
+  lines: {
+    productId: string; name: string; unit: Unit; qtyMilli: number; unitPriceCents: number; discountCents: number;
+    taxCategory: "STANDARD" | "ZERO_RATED" | "EXEMPT" | "NON_VAT"; netCents: number; taxCents: number; totalCents: number;
+  }[];
+  payments: { method: PaymentMethod; amountCents: number; reference: string | null }[];
+}
+
+export interface SalesDay {
+  date: string;
+  summary: { count: number; voided: number; totalCents: number; taxCents: number; byMethod: Record<PaymentMethod, number> };
+  items: {
+    id: string; number: string; totalCents: number; amountDueCents: number; status: Sale["status"];
+    cashier: string | null; items: number; methods: PaymentMethod[]; createdAt: string;
+  }[];
+}

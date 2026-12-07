@@ -169,3 +169,44 @@ td.num.pos { color: var(--good); }
 .picker-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; background: transparent;
   color: var(--ink); border: none; padding: 8px 10px; font-weight: 500; text-align: left; }
 .picker-list button:hover, .picker-list button:focus { background: var(--blue-soft); }
+
+
+/*  till */
+.till { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .till { grid-template-columns: 1fr; } }
+.till-pay { position: sticky; top: 16px; }
+.till-empty { text-align: center; padding: 40px 0; }
+.till-lines td { vertical-align: middle; }
+.qty-stepper { display: flex; align-items: center; gap: 4px; }
+.qty-stepper input { width: 64px; text-align: center; padding: 6px; }
+.qty-stepper input.invalid { border-color: var(--danger); }
+.till-totals { display: flex; flex-direction: column; gap: 4px; }
+.till-total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+.till-total span { font-weight: 600; color: var(--navy); }
+.till-total strong { font-size: 30px; color: var(--navy); font-family: Poppins, Inter, system-ui, sans-serif; }
+.pay-modes { display: grid; grid-template-columns: repeat(4, 1fr); }
+.pay-modes button { padding: 10px 6px; white-space: nowrap; }
+.till-change { display: flex; justify-content: space-between; align-items: baseline; background: #e8f6ee; border-radius: 8px; padding: 10px 12px; }
+.till-change strong { font-size: 22px; color: var(--good); }
+.till-change-badge { background: #e8f6ee; color: var(--good); font-weight: 700; padding: 4px 10px; border-radius: 999px; }
+button.till-complete { width: 100%; padding: 16px; font-size: 17px; }
+.till-done { position: fixed; inset: 0; background: rgba(11, 31, 77, .45); display: grid; place-items: center; z-index: 20; padding: 16px; }
+.till-done > .card { width: min(420px, 100%); max-height: 92vh; overflow: auto; }
+.receipt-void { font-weight: 700; color: var(--danger); letter-spacing: 2px; }
+
+/* sales page */
+.sale-detail { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.sale-detail .receipt { width: 320px; }
+.void-form { border-top: 1px solid var(--line); padding-top: 12px; }
+
+/* printing: only the receipt, sized for 80 mm till paper ---------- */
+@media print {
+  @page { size: 80mm auto; margin: 4mm; }
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  html, body { background: #fff !important; }
+  .print-area { position: absolute; left: 0; top: 0; width: 72mm; border: none !important; box-shadow: none !important; padding: 0 !important; font-size: 11px; }
+  /* thermal printers print one shade: everything black, one size, totals bold and a little larger */
+  .print-area * { font-size: 11px !important; color: #000 !important; }
+  .print-area .receipt-total, .print-area .receipt-total * { font-size: 12.5px !important; }
+}
