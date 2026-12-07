@@ -1,4 +1,9 @@
+-- Feature 4: stock per branch. Quantities are in thousandths (1 kg = 1000, 2 pieces = 2000),
+-- so weighed goods are exact. Every change is a row in stock_movements, which can never be
+-- edited or deleted; stock_levels is the running total kept in step in the same transaction.
 
+-- Deliveries received from suppliers (goods received notes)
+create table stock_receipts (
   id             uuid primary key default gen_random_uuid(),
   tenant_id      uuid not null references tenants(id),
   branch_id      uuid not null,

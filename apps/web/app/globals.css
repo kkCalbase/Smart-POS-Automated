@@ -137,3 +137,35 @@ button.linklike { background: none; border: none; padding: 0; color: var(--blue)
 }
 .file-button input:focus-visible + .button { outline: 2px solid var(--blue); }
 .import-errors { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+
+
+/* ---------- stock page ---------- */
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.stat { display: flex; flex-direction: column; gap: 4px; text-align: left; background: var(--white); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; font-weight: 400; }
+.stat strong { font-size: 22px; color: var(--navy); font-family: Poppins, Inter, system-ui, sans-serif; }
+.stat.clickable { cursor: pointer; }
+.stat.clickable:hover { border-color: var(--blue); }
+.tone-warn { color: #8a4b00 !important; }
+.tone-bad { color: var(--danger) !important; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--white); }
+.segmented button { background: transparent; color: var(--navy); border: none; border-radius: 0; padding: 8px 14px; font-weight: 500; }
+.segmented button + button { border-left: 1px solid var(--line); }
+.segmented button.on { background: var(--blue-soft); color: var(--blue); font-weight: 600; }
+.inline-edit { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+.inline-edit input { width: 80px; padding: 5px 8px; }
+.table-wrap { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.table-wrap td input { padding: 6px 8px; }
+td.num.neg { color: var(--danger); }
+td.num.pos { color: var(--good); }
+.clickable-row { cursor: pointer; }
+.clickable-row:hover td { background: var(--blue-soft); }
+.detail-row td { background: #f8fafd; }
+.delivery-lines { list-style: none; margin: 0; padding: 0 0 0 12px; display: grid; gap: 4px; font-size: 13px; }
+.delivery-lines li { display: flex; justify-content: space-between; gap: 16px; max-width: 520px; }
+.picker { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.picker-list { list-style: none; margin: 0; padding: 4px; position: absolute; top: 100%; left: 0; right: 0; z-index: 5;
+  background: var(--white); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(11, 31, 77, .12); }
+.picker-list button { width: 100%; display: flex; justify-content: space-between; gap: 12px; background: transparent;
+  color: var(--ink); border: none; padding: 8px 10px; font-weight: 500; text-align: left; }
+.picker-list button:hover, .picker-list button:focus { background: var(--blue-soft); }

@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
-import {  branches, productCategories, products, stockLevels, stockMovements, stockReceiptLines, stockReceipts, users, type Tx,
+import {
+  branches, productCategories, products, stockLevels, stockMovements, stockReceiptLines, stockReceipts, users, type Tx,
 } from "@kyapta/db";
 import { TenantDb } from "../tenancy/tenant-db.service.js";
 import { AuditService } from "../tenancy/audit.service.js";
@@ -39,6 +40,16 @@ export interface AdjustInput {
   note: string | null;
 }
 
+/**
+ * Stock per branch (Feature 4). Rules enforced here, not in the screen:
+ *  - every change is a row in the append-only stock_movements ledger, written in the
+ *    same transaction as the running total, so the two can never disagree
+ *  - totals are updated with a single atomic UPDATE ... RETURNING (or a row lock), so two
+ *    tills or two storekeepers at once can never lose a change
+ *  - an adjustment needs a reason and cannot take stock below zero
+ *  - pieces, packs and boxes are whole numbers; kg, litres and metres may have decimals
+ *  - buying costs are only seen and set by people with finance.view_cost
+ */
 @Injectable()
 export class StockService {
   constructor(
@@ -46,7 +57,8 @@ export class StockService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(NumberingService) private readonly numbering: NumberingService,
   ) {}
- 
+
+  // ------------------------------------------------------------------ levels
 
   list(ctx: RequestContext, query: StockListQuery) {
     return this.tdb.run(ctx, async (tx) => {
@@ -137,6 +149,8 @@ export class StockService {
       return { productId, branchId, qtyMilli: before.qtyMilli, reorderLevelMilli: levelMilli };
     });
   }
+
+  // ---------------------------------------------------------------- receiving
 
   /** Runs inside the idempotency transaction, so a double-click never receives a delivery twice. */
   async receive(tx: Tx, ctx: RequestContext, input: ReceiveInput) {
@@ -252,6 +266,9 @@ export class StockService {
     };
   }
 
+  // adjustments
+
+  /** Runs inside the idempotency transaction. */
   async adjust(tx: Tx, ctx: RequestContext, input: AdjustInput) {
     await this.branch(tx, input.branchId);
     const product = await this.product(tx, input.productId);
@@ -284,6 +301,7 @@ export class StockService {
     return { changed: true, qtyMilli: balance, changeMilli: change };
   }
 
+  // history
 
   movements(ctx: RequestContext, branchId: string, productId: string, limit: number) {
     return this.tdb.run(ctx, async (tx) => {
@@ -303,6 +321,8 @@ export class StockService {
       return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
     });
   }
+
+  //  helpers
 
   private async move(tx: Tx, ctx: RequestContext, m: {
     branchId: string; productId: string; kind: string; change: number;
