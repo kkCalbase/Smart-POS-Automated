@@ -314,11 +314,11 @@ export class StockService {
   }
 
   //  helpers
-
-  private async move(tx: Tx, ctx: RequestContext, m: {
+    async move(tx: Tx, ctx: RequestContext, m: {
     branchId: string; productId: string; kind: string; change: number;
-    reason?: string; note?: string | null; receiptId?: string;
+    reason?: string; note?: string | null; receiptId?: string; saleId?: string;
   }): Promise<number> {
+
     const [level] = await tx
       .insert(stockLevels)
       .values({ tenantId: ctx.tenantId, branchId: m.branchId, productId: m.productId, qtyMilli: m.change })
@@ -330,7 +330,7 @@ export class StockService {
     await tx.insert(stockMovements).values({
       tenantId: ctx.tenantId, branchId: m.branchId, productId: m.productId, kind: m.kind,
       qtyChangeMilli: m.change, balanceAfterMilli: level!.qtyMilli, reason: m.reason ?? null,
-      note: m.note ?? null, receiptId: m.receiptId ?? null, userId: ctx.userId,
+      note: m.note ?? null, receiptId: m.receiptId ?? null, saleId: m.saleId ?? null, userId: ctx.userId,
     });
     return level!.qtyMilli;
   }
