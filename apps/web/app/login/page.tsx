@@ -1,13 +1,24 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, type TillInfo } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [till, setTill] = useState<TillInfo | null>(null);
+
+  // On a computer set up as a till, staff sign in with their PIN instead.
+  // "?manager" keeps this page, so a manager can still sign in with email here.
+  useEffect(() => {
+    api<TillInfo>("/till").then((t) => {
+      if (new URLSearchParams(window.location.search).has("manager")) setTill(t);
+      else router.replace("/till-lock");
+    }).catch(() => undefined);
+  }, [router]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -54,6 +65,11 @@ export default function LoginPage() {
           {error && <div className="alert error" role="alert">{error}</div>}
           <button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
         </form>
+        {till && (
+          <p className="small" style={{ textAlign: "center", margin: 0 }}>
+            This computer is {till.till.name}. <Link href="/till-lock">Back to the staff screen</Link>
+          </p>
+        )}
         <p className="muted" style={{ textAlign: "center", margin: 0 }}>Smart Business Solutions for a Digital Africa</p>
       </div>
     </main>

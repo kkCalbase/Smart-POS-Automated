@@ -11,13 +11,19 @@ export function hashToken(token: string): Buffer {
 }
 
 export const SESSION_COOKIE = "kyapta_session";
+/** The till key of a computer set up as a till (Feature 8). */
+export const TILL_COOKIE = "kyapta_till";
 
-export function readToken(authorization: string | undefined, cookieHeader: string | undefined): string | null {
-  if (authorization?.startsWith("Bearer ")) return authorization.slice(7).trim() || null;
+export function readCookie(cookieHeader: string | undefined, name: string): string | null {
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === SESSION_COOKIE) return decodeURIComponent(v.join("=")) || null;
+    if (k === name) return decodeURIComponent(v.join("=")) || null;
   }
   return null;
+}
+
+export function readToken(authorization: string | undefined, cookieHeader: string | undefined): string | null {
+  if (authorization?.startsWith("Bearer ")) return authorization.slice(7).trim() || null;
+  return readCookie(cookieHeader, SESSION_COOKIE);
 }

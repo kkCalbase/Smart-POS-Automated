@@ -20,6 +20,9 @@ interface Session {
 
 const SessionContext = createContext<Session | null>(null);
 
+/** At a till, an unattended screen locks itself after this long without a touch or key press. */
+const TILL_IDLE_MS = 5 * 60_000;
+
 export function useMe(): Session {
   const s = useContext(SessionContext);
   if (!s) throw new Error("useMe must be used inside <AppShell>");
@@ -35,6 +38,7 @@ const NAV: { href: string; label: string; permission?: string }[] = [
   { href: "/products", label: "Products", permission: "catalog.view" },
   { href: "/stock", label: "Stock", permission: "catalog.view" },
   { href: "/staff", label: "Staff", permission: "users.manage" },
+  { href: "/tills", label: "Tills", permission: "reports.view" },
   { href: "/settings", label: "Settings", permission: "settings.manage" },
 ];
 
@@ -57,10 +61,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  async function signOut() {
+  const atTill = me?.sessionKind === "POS" && me.till !== null;
+
+  /** At a till, "Lock" signs the cashier out and goes back to the staff screen; the till stays set up. */
+  const signOut = useCallback(async () => {
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
-    router.replace("/login");
-  }
+    router.replace(atTill ? "/till-lock" : "/login");
+  }, [atTill, router]);
+
+  // a cashier who walks away is locked out after a few minutes, so nobody sells under their name
+  useEffect(() => {
+    if (!atTill) return;
+    let timer = setTimeout(signOut, TILL_IDLE_MS);
+    const reset = () => { clearTimeout(timer); timer = setTimeout(signOut, TILL_IDLE_MS); };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    return () => { clearTimeout(timer); events.forEach((e) => window.removeEventListener(e, reset)); };
+  }, [atTill, signOut]);
 
   if (!me) {
     return <main className="center-screen muted">{error ?? "Loading…"}</main>;
@@ -92,13 +109,14 @@ export function AppShell({ children }: { children: ReactNode }) {
               <strong>{me.tenant.name}</strong>
               <span className="muted"> · {me.tenant.slug}</span>
               {me.tenant.status !== "ACTIVE" && <span className="pill warn" style={{ marginLeft: 8 }}>{me.tenant.status}</span>}
+              {me.till && <span className="pill" style={{ marginLeft: 8 }}>{me.till.name} · {me.till.branchName}</span>}
             </div>
             <div className="row">
               <div style={{ textAlign: "right" }}>
                 <div style={{ fontWeight: 600 }}>{me.user.fullName}</div>
                 <div className="muted small">{roleNames}</div>
               </div>
-              <button className="secondary" onClick={signOut}>Sign out</button>
+              <button className="secondary" onClick={signOut}>{atTill ? "Lock" : "Sign out"}</button>
             </div>
           </header>
           <main className="page">{children}</main>
