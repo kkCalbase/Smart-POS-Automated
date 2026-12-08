@@ -337,3 +337,17 @@ export const refundLines = pgTable("refund_lines", {
   taxCents: bigint("tax_cents", { mode: "number" }).notNull(),
   totalCents: bigint("total_cents", { mode: "number" }).notNull(),
 });
+
+
+export const tills = pgTable("tills", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  name: text("name").notNull(),
+  tokenHash: bytea("token_hash").notNull(),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  lastSeenAt: ts("last_seen_at"),
+  revokedAt: ts("revoked_at"),
+  revokedBy: uuid("revoked_by"),
+});
