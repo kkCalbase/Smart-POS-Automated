@@ -50,6 +50,13 @@ export function ShiftReport({ shift, settings }: { shift: Shift; settings: Busin
         </>
       )}
 
+      {(shift.refundsCents ?? 0) > 0 && (
+        <>
+          <div className="receipt-row"><span>Cash refunds ({shift.refundsCount})</span><span>−{money(shift.refundsCents!)}</span></div>
+          <div className="receipt-rule" />
+        </>
+      )}
+
       <div className="receipt-row"><span>Opening float</span><span>{money(shift.openingFloatCents)}</span></div>
       {shift.expectedCashCents !== undefined ? (
         <div className="receipt-row receipt-total"><span>EXPECTED CASH</span><span>{money(shift.expectedCashCents)}</span></div>
