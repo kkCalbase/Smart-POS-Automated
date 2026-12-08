@@ -6,10 +6,6 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Calls the Kyapta API with the httpOnly session cookie. Writes pass an
- * idempotency key so a double-click or a retry never creates something twice.
- */
 export async function api<T>(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set("content-type", "application/json");
@@ -47,7 +43,6 @@ export interface AuditRow {
   entityId: string | null;
 }
 
-
 export interface StaffMember {
   id: string;
   fullName: string;
@@ -80,7 +75,6 @@ export function fieldErrors(err: unknown): Record<string, string> {
   return out;
 }
 
-
 export interface BusinessSettings {
   name: string;
   slug: string;
@@ -95,7 +89,6 @@ export interface BusinessSettings {
   receiptFooter: string | null;
   cashRoundingCents: 0 | 100 | 500 | 1000;
 }
-
 
 export type Unit = "PCS" | "KG" | "G" | "L" | "ML" | "M" | "PACK" | "BOX" | "DOZEN";
 export type ProductTaxCategory = "STANDARD" | "ZERO_RATED" | "EXEMPT";
@@ -129,7 +122,6 @@ export interface ImportResult {
   unchanged: number;
   errors: { row: number; message: string }[];
 }
-
 
 export interface StockItem {
   product: { id: string; name: string; sku: string | null; barcode: string | null; unit: Unit; category: string | null };
@@ -181,7 +173,6 @@ export interface StockMovement {
   createdAt: string;
 }
 
-
 export type PaymentMethod = "CASH" | "MPESA" | "CARD";
 
 export interface Sale {
@@ -207,21 +198,32 @@ export interface Sale {
   voidReason: string | null;
   createdAt: string;
   lines: {
-    productId: string; name: string; unit: Unit; qtyMilli: number; unitPriceCents: number; discountCents: number;
+    id: string; productId: string; name: string; unit: Unit; qtyMilli: number; unitPriceCents: number; discountCents: number;
     taxCategory: "STANDARD" | "ZERO_RATED" | "EXEMPT" | "NON_VAT"; netCents: number; taxCents: number; totalCents: number;
+    refundedQtyMilli: number;
   }[];
   payments: { method: PaymentMethod; amountCents: number; reference: string | null }[];
+  refunds: { id: string; number: string; method: PaymentMethod; amountCents: number; createdAt: string }[];
 }
 
 export interface SalesDay {
   date: string;
-  summary: { count: number; voided: number; totalCents: number; taxCents: number; byMethod: Record<PaymentMethod, number> };
+  summary: {
+    count: number; voided: number; totalCents: number; taxCents: number;
+    /** money taken per method, after change and refunds */
+    byMethod: Record<PaymentMethod, number>;
+    refunds: { count: number; amountCents: number };
+    netCents: number;
+  };
   items: {
     id: string; number: string; totalCents: number; amountDueCents: number; status: Sale["status"];
     cashier: string | null; items: number; methods: PaymentMethod[]; createdAt: string;
   }[];
+  refunds: {
+    id: string; number: string; saleId: string; saleNumber: string; method: PaymentMethod;
+    amountCents: number; refundedBy: string | null; createdAt: string;
+  }[];
 }
-
 
 export type CashMovementKind = "PAY_IN" | "PAY_OUT" | "DROP";
 
@@ -246,6 +248,9 @@ export interface Shift {
   payInsCents?: number;
   payOutsCents?: number;
   dropsCents?: number;
+  /** cash refunds out of this drawer (absent on reports closed before refunds existed) */
+  refundsCount?: number;
+  refundsCents?: number;
   expectedCashCents?: number;
   countedCashCents: number | null;
   varianceCents: number | null;
@@ -260,4 +265,26 @@ export interface ShiftDay {
     openingFloatCents: number; expectedCashCents: number | null; countedCashCents: number | null;
     varianceCents: number | null; salesCount: number;
   }[];
+}
+
+/** A credit note: goods returned and money given back. */
+export interface Refund {
+  id: string;
+  number: string;
+  saleId: string;
+  saleNumber: string;
+  branchName: string;
+  refundedBy: string | null;
+  reason: string;
+  restock: boolean;
+  method: PaymentMethod;
+  reference: string | null;
+  netCents: number;
+  taxCents: number;
+  totalCents: number;
+  roundingCents: number;
+  amountCents: number;
+  vatRegistered: boolean;
+  createdAt: string;
+  lines: { name: string; unit: Unit; qtyMilli: number; taxCategory: string; totalCents: number; taxCents: number }[];
 }

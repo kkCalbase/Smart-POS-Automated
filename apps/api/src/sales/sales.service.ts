@@ -3,7 +3,7 @@ import {
 } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { cashRound, priceCart, type TaxCategory } from "@kyapta/money";
-import { branches, products, saleLines, salePayments, sales, shifts, tenants, users, type Tx } from "@kyapta/db";
+import { branches, products, refunds, saleLines, salePayments, sales, shifts, tenants, users, type Tx } from "@kyapta/db";
 import { TenantDb } from "../tenancy/tenant-db.service.js";
 import { AuditService } from "../tenancy/audit.service.js";
 import { NumberingService } from "../tenancy/numbering.service.js";
@@ -30,6 +30,19 @@ export interface SaleInput {
   expectedTotalCents: number;
 }
 
+/**
+ * The till (Feature 5). Rules enforced here, not in the screen:
+ *  - the server prices every sale itself from the catalog; the till's total is only a check
+ *  - VAT follows the business settings at the moment of sale, and is recorded per line
+ *  - cash totals are rounded (per settings) only when the whole sale is paid in cash
+ *  - M-Pesa and card never give change, and an M-Pesa code can be used only once
+ *  - discounts need sales.discount_small, and above 10% sales.discount_large
+ *  - each sale takes stock off through the stock ledger; stock may go below zero
+ *    (the shelf is the truth, the count gets fixed later) rather than block a customer
+ *  - sales are never edited; voiding needs sales.void and a reason, and puts the stock back
+ *  - every sale belongs to the cashier's open shift; a sale in a closed shift cannot be voided
+ *  - a sale with refunds cannot be voided (Feature 7); the day's takings are shown net of refunds
+ */
 @Injectable()
 export class SalesService {
   constructor(
@@ -180,10 +193,27 @@ export class SalesService {
       for (const m of byMethod) methods[m.method as PaymentMethod] = m.amountCents;
       methods.CASH -= change!.cents;
 
+      // refunds given at this branch on this day, whenever the original sale was
+      const refundRows = await tx.select({
+        id: refunds.id, number: refunds.number, saleId: refunds.saleId, saleNumber: sales.number,
+        method: refunds.method, amountCents: refunds.amountCents, refundedBy: users.fullName, createdAt: refunds.createdAt,
+      }).from(refunds)
+        .innerJoin(sales, eq(sales.id, refunds.saleId))
+        .leftJoin(users, eq(users.id, refunds.refundedBy))
+        .where(and(eq(refunds.branchId, branchId), sql`(${refunds.createdAt} at time zone ${TIME_ZONE})::date = ${day}::date`))
+        .orderBy(desc(refunds.createdAt));
+      const refundsCents = refundRows.reduce((t, r) => t + r.amountCents, 0);
+      for (const r of refundRows) methods[r.method as PaymentMethod] -= r.amountCents;
+
       return {
         date: day,
-        summary: { ...totals!, byMethod: methods },
+        summary: {
+          ...totals!, byMethod: methods,
+          refunds: { count: refundRows.length, amountCents: refundsCents },
+          netCents: totals!.totalCents - refundsCents,
+        },
         items: rows.map((r) => ({ ...r, methods: r.methods ?? [], createdAt: r.createdAt.toISOString() })),
+        refunds: refundRows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
       };
     });
   }
@@ -192,12 +222,23 @@ export class SalesService {
     return this.tdb.run(ctx, (tx) => this.detail(tx, id));
   }
 
+  /** Find a receipt by its number, e.g. from the slip a customer brings back. */
+  findByNumber(ctx: RequestContext, number: string) {
+    return this.tdb.run(ctx, async (tx) => {
+      const [s] = await tx.select({ id: sales.id }).from(sales).where(eq(sales.number, number.trim().toUpperCase()));
+      if (!s) throw new NotFoundException(`No receipt ${number.trim().toUpperCase()}`);
+      return this.detail(tx, s.id);
+    });
+  }
+
   /** Runs inside the idempotency transaction. */
   async void(tx: Tx, ctx: RequestContext, id: string, reason: string) {
     const [sale] = await tx.select({ id: sales.id, number: sales.number, status: sales.status, branchId: sales.branchId, shiftId: sales.shiftId })
       .from(sales).where(eq(sales.id, id)).for("update");
     if (!sale) throw new NotFoundException("Sale not found");
     if (sale.status === "VOIDED") throw new ConflictException(`${sale.number} is already voided`);
+    const [refunded] = await tx.select({ id: refunds.id }).from(refunds).where(eq(refunds.saleId, id)).limit(1);
+    if (refunded) throw new ConflictException(`${sale.number} has refunds, so it can no longer be voided`);
     if (sale.shiftId) {
       // the shift's cash has been counted and its report frozen: the money is no longer in that drawer
       const [shift] = await tx.select({ status: shifts.status }).from(shifts).where(eq(shifts.id, sale.shiftId)).for("share");
@@ -223,7 +264,7 @@ export class SalesService {
     return this.detail(tx, id);
   }
 
-  //  helpers
+  // ------------------------------------------------------------------ helpers
 
   private checkDiscount(ctx: RequestContext, discount: number, gross: number) {
     if (discount === 0) return;
@@ -252,10 +293,14 @@ export class SalesService {
       .where(eq(sales.id, id));
     if (!s) throw new NotFoundException("Sale not found");
     const lines = await tx.select({
-      productId: saleLines.productId, name: saleLines.name, unit: saleLines.unit, qtyMilli: saleLines.qtyMilli,
+      id: saleLines.id, productId: saleLines.productId, name: saleLines.name, unit: saleLines.unit, qtyMilli: saleLines.qtyMilli,
       unitPriceCents: saleLines.unitPriceCents, discountCents: saleLines.discountCents, taxCategory: saleLines.taxCategory,
       netCents: saleLines.netCents, taxCents: saleLines.taxCents, totalCents: saleLines.totalCents,
+      refundedQtyMilli: sql<number>`coalesce((select sum(r.qty_milli) from refund_lines r where r.sale_line_id = sale_lines.id), 0)`.mapWith(Number),
     }).from(saleLines).where(eq(saleLines.saleId, id)).orderBy(asc(saleLines.lineNo));
+    const saleRefunds = await tx.select({
+      id: refunds.id, number: refunds.number, method: refunds.method, amountCents: refunds.amountCents, createdAt: refunds.createdAt,
+    }).from(refunds).where(eq(refunds.saleId, id)).orderBy(asc(refunds.createdAt));
     const payments = await tx.select({ method: salePayments.method, amountCents: salePayments.amountCents, reference: salePayments.reference })
       .from(salePayments).where(eq(salePayments.saleId, id));
     return {
@@ -264,6 +309,7 @@ export class SalesService {
       voidedAt: s.voidedAt?.toISOString() ?? null,
       lines,
       payments,
+      refunds: saleRefunds.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
     };
   }
 
