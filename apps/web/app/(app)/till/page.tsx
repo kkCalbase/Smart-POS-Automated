@@ -22,7 +22,7 @@ interface CartLine { product: Product; qty: string }
  * re-prices the sale: if a price changed meanwhile, the sale is stopped.
  */
 export default function TillPage() {
-  const { can } = useMe();
+  const { me, can } = useMe();
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [branches, setBranches] = useState<Branch[]>([]);
   // the open shift decides the branch; undefined while loading, null when there is none
@@ -58,12 +58,12 @@ export default function TillPage() {
       <div className="stack" style={{ maxWidth: 560 }}>
         <h1>Till</h1>
         {error && <div className="alert error">{error}</div>}
-        {branches.length > 0 && <OpenShiftForm branches={branches} onOpened={(s) => { setShift(s); setError(null); }} />}
+        {branches.length > 0 && <OpenShiftForm branches={me.till ? branches.filter((b) => b.id === me.till!.branchId) : branches} onOpened={(s) => { setShift(s); setError(null); }} />}
       </div>
     );
   }
 
-  // ----------------------------------------------------------- totals
+  // totals
   const quantities = cart.map((l) => parseQtyInput(l.qty, l.product.unit));
   const discountCents = discount.trim() ? safeMoney(discount) : 0;
   let priced: CartResult | null = null;
@@ -87,7 +87,7 @@ export default function TillPage() {
   const roundingStep = settings?.cashRoundingCents ?? 0;
   const due = mode === "CASH" && roundingStep > 0 && priced ? cashRound(total, roundingStep).rounded : total;
 
-  // ----------------------------------------------------------- payments
+  // Payments
   const payments: { method: PaymentMethod; amountCents: number; reference: string | null }[] = [];
   let paymentProblem: string | null = null;
   if (mode === "CASH") {
@@ -121,7 +121,7 @@ export default function TillPage() {
   if (!paymentProblem && priced && change < 0) paymentProblem = `Short by ${formatMoney(-change)}`;
   const ready = Boolean(priced) && !priceError && !paymentProblem && !busy && branchId;
 
-  // ----------------------------------------------------------- actions
+  // actions
   function add(p: Product) {
     setError(null);
     setCart((c) => {
