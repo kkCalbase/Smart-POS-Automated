@@ -11,7 +11,7 @@ const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" });
 
 export default function ShiftPage() {
-  const { can } = useMe();
+  const { me, can } = useMe();
   const [branches, setBranches] = useState<Branch[]>([]);
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [mine, setMine] = useState<Shift | null | undefined>(undefined);
@@ -56,7 +56,7 @@ export default function ShiftPage() {
       )}
 
       {mine === null && !closed && branches.length > 0 && (
-        <OpenShiftForm branches={branches} onOpened={(s) => { setMine(s); setNotice("Shift open. You can start selling."); }} />
+        <OpenShiftForm branches={me.till ? branches.filter((b) => b.id === me.till!.branchId) : branches} onOpened={(s) => { setMine(s); setNotice("Shift open. You can start selling."); }} />
       )}
 
       {mine && (
