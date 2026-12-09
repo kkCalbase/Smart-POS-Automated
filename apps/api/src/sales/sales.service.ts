@@ -30,19 +30,6 @@ export interface SaleInput {
   expectedTotalCents: number;
 }
 
-/**
- * The till (Feature 5). Rules enforced here, not in the screen:
- *  - the server prices every sale itself from the catalog; the till's total is only a check
- *  - VAT follows the business settings at the moment of sale, and is recorded per line
- *  - cash totals are rounded (per settings) only when the whole sale is paid in cash
- *  - M-Pesa and card never give change, and an M-Pesa code can be used only once
- *  - discounts need sales.discount_small, and above 10% sales.discount_large
- *  - each sale takes stock off through the stock ledger; stock may go below zero
- *    (the shelf is the truth, the count gets fixed later) rather than block a customer
- *  - sales are never edited; voiding needs sales.void and a reason, and puts the stock back
- *  - every sale belongs to the cashier's open shift; a sale in a closed shift cannot be voided
- *  - a sale with refunds cannot be voided (Feature 7); the day's takings are shown net of refunds
- */
 @Injectable()
 export class SalesService {
   constructor(
@@ -66,6 +53,7 @@ export class SalesService {
     const found = await tx.select({
       id: products.id, name: products.name, unit: products.unit, status: products.status,
       sellingPriceCents: products.sellingPriceCents, taxCategory: products.taxCategory,
+      costPriceCents: products.costPriceCents,
     }).from(products).where(inArray(products.id, input.lines.map((l) => l.productId)));
     const byId = new Map(found.map((p) => [p.id, p]));
     const issues: { path: string; message: string }[] = [];
@@ -136,6 +124,8 @@ export class SalesService {
         name: it.product.name, unit: it.product.unit, qtyMilli: it.qtyMilli,
         unitPriceCents: it.product.sellingPriceCents, discountCents: r.discount,
         taxCategory: r.taxCategory, rateBp: r.rateBp, netCents: r.net, taxCents: r.tax, totalCents: r.total,
+        // the buying price at the moment of sale, so profit reports never change afterwards
+        unitCostCents: it.product.costPriceCents,
       };
     }));
     await mpesaOnce(() => tx.insert(salePayments).values(input.payments.map((p) => ({
@@ -264,7 +254,7 @@ export class SalesService {
     return this.detail(tx, id);
   }
 
-  // ------------------------------------------------------------------ helpers
+  //  helpers
 
   private checkDiscount(ctx: RequestContext, discount: number, gross: number) {
     if (discount === 0) return;

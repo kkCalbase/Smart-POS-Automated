@@ -6,6 +6,10 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Calls the Kyapta API with the httpOnly session cookie. Writes pass an
+ * idempotency key so a double-click or a retry never creates something twice.
+ */
 export async function api<T>(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set("content-type", "application/json");
@@ -26,6 +30,8 @@ export interface Me {
   roles: { name: string; branchId: string | null }[];
   permissions: string[];
   sessionKind: "WEB" | "POS";
+  /** set when signed in with a PIN at a till (Feature 8) */
+  till: { id: string; name: string; branchId: string; branchName: string } | null;
 }
 
 export interface Branch {
@@ -287,4 +293,23 @@ export interface Refund {
   vatRegistered: boolean;
   createdAt: string;
   lines: { name: string; unit: Unit; qtyMilli: number; taxCategory: string; totalCents: number; taxCents: number }[];
+}
+
+/** What a till computer shows before anyone is signed in. */
+export interface TillInfo {
+  till: { id: string; name: string };
+  business: string;
+  branch: string;
+  staff: { id: string; fullName: string }[];
+}
+
+export interface TillDevice {
+  id: string;
+  name: string;
+  branchName: string;
+  createdBy: string | null;
+  createdAt: string;
+  lastSeenAt: string | null;
+  revokedAt: string | null;
+  signedIn: number;
 }

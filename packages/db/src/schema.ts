@@ -264,6 +264,7 @@ export const saleLines = pgTable("sale_lines", {
   netCents: bigint("net_cents", { mode: "number" }).notNull(),
   taxCents: bigint("tax_cents", { mode: "number" }).notNull(),
   totalCents: bigint("total_cents", { mode: "number" }).notNull(),
+   unitCostCents: bigint("unit_cost_cents", { mode: "number" }),
 });
 
 export const salePayments = pgTable("sale_payments", {

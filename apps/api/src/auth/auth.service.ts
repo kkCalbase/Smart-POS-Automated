@@ -2,7 +2,7 @@ import { ForbiddenException, Inject, Injectable, UnauthorizedException } from "@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import pg from "pg";
 import {
-  dummyHash, isValidPin, rolePermissions, roles, sessions, tenants, userRoles, users,
+  branches, dummyHash, isValidPin, rolePermissions, roles, sessions, tenants, tills, userRoles, users,
   verifySecret, type Tx,
 } from "@kyapta/db";
 import { CONFIG, POOL, type Config } from "../config.js";
@@ -87,18 +87,57 @@ export class AuthService {
     });
   }
 
-  /**
-   * Cashier switching on a shared POS terminal (spec section 4): the terminal is
-   * already signed in; a cashier taps their name and enters a 4-digit PIN.
-   * PINs only work from a POS session, never the back office.
-   */
+  
   async pinSwitch(ctx: RequestContext, userId: string, pin: string): Promise<SessionOut> {
     if (ctx.sessionKind !== "POS") throw new ForbiddenException("PIN sign-in only works on a POS terminal");
+    return this.signInWithPin(ctx.tenantId, userId, pin, {
+      deviceId: ctx.deviceId ?? undefined, ip: ctx.ip, ttlHours: this.ttlHours("POS"),
+      audit: { action: "auth.pin_switch", after: { from: ctx.userId } },
+    });
+  }
+
+  /**
+   * Till mode (Feature 8): on a computer set up as a till, a cashier taps their name
+   * and enters their PIN. Only people who can sell at the till's branch are allowed.
+   * The session lasts one working day, and is tied to the till so removing the till
+   * signs them out.
+   */
+  async tillSignIn(till: { id: string; tenantId: string; branchId: string; name: string }, userId: string, pin: string, ip: string | null) {
+    const allowed = await this.tdb.runForTenant(till.tenantId, async (tx) =>
+      (await this.tillRoster(tx, till.branchId)).some((p) => p.id === userId));
+    if (!allowed) throw new UnauthorizedException("Wrong PIN");
+    return this.signInWithPin(till.tenantId, userId, pin, {
+      deviceId: till.id, ip, ttlHours: this.config.SESSION_TTL_HOURS,
+      audit: { action: "auth.pin_login", after: { till: till.name } },
+    });
+  }
+
+  /** Staff who can sign in at a till at this branch: active, with a PIN, allowed to sell there. */
+  async tillRoster(tx: Tx, branchId: string): Promise<{ id: string; fullName: string }[]> {
+    return tx.selectDistinct({ id: users.id, fullName: users.fullName })
+      .from(users)
+      .innerJoin(userRoles, eq(userRoles.userId, users.id))
+      .innerJoin(rolePermissions, eq(rolePermissions.roleId, userRoles.roleId))
+      .where(and(
+        eq(users.status, "ACTIVE"),
+        sql`${users.pinHash} is not null`,
+        eq(rolePermissions.permissionCode, "sales.sell"),
+        sql`(${userRoles.branchId} is null or ${userRoles.branchId} = ${branchId})`,
+      ))
+      .orderBy(users.fullName);
+  }
+
+  /** Checks a PIN with the same lockout as passwords, and opens a session if it is right. */
+  private async signInWithPin(tenantId: string, userId: string, pin: string, opts: {
+    deviceId?: string; ip: string | null; ttlHours: number;
+    audit: { action: string; after: Record<string, unknown> };
+  }): Promise<SessionOut> {
     if (!isValidPin(pin)) throw new UnauthorizedException("PIN must be 4 digits");
-    return this.tdb.run(ctx, async (tx) => {
+    const actor = { tenantId, userId, ip: opts.ip, deviceId: opts.deviceId ?? null };
+    return this.tdb.runForTenant(tenantId, async (tx) => {
       const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
-      if (!u || u.status !== "ACTIVE") throw new UnauthorizedException("Wrong PIN");
-      if (u.lockedUntil && u.lockedUntil > new Date()) throw new UnauthorizedException("PIN locked. Ask a manager.");
+      if (!u || u.status !== "ACTIVE" || !u.pinHash) return "WRONG" as const;
+      if (u.lockedUntil && u.lockedUntil > new Date()) return "LOCKED" as const;
       const ok = await verifySecret(u.pinHash, pin);
       if (!ok) {
         const failed = u.failedLogins + 1;
@@ -106,18 +145,17 @@ export class AuthService {
           failedLogins: failed,
           lockedUntil: failed >= MAX_FAILED ? sql`now() + make_interval(mins => ${LOCK_MINUTES})` : null,
         }).where(eq(users.id, u.id));
-        await this.audit.record(tx, ctx, { action: "auth.pin_failed", entityType: "user", entityId: u.id });
-        return null;
+        await this.audit.record(tx, actor, { action: "auth.pin_failed", entityType: "user", entityId: u.id });
+        return failed >= MAX_FAILED ? "LOCKED" as const : "WRONG" as const;
       }
       await tx.update(users).set({ failedLogins: 0, lockedUntil: null }).where(eq(users.id, u.id));
-      const out = await this.createSession(tx, ctx.tenantId, u.id, "POS", ctx.deviceId ?? undefined, ctx.ip);
-      await this.audit.record(tx, { ...ctx, userId: u.id }, {
-        action: "auth.pin_switch", entityType: "user", entityId: u.id, after: { from: ctx.userId },
-      });
+      const out = await this.createSession(tx, tenantId, u.id, "POS", opts.deviceId, opts.ip, opts.ttlHours);
+      await this.audit.record(tx, actor, { action: opts.audit.action, entityType: "user", entityId: u.id, after: opts.audit.after });
       return out;
     }).then((out) => {
       // the failed-attempt counter must commit, so the error is thrown after the transaction
-      if (!out) throw new UnauthorizedException("Wrong PIN");
+      if (out === "LOCKED") throw new UnauthorizedException(`Too many wrong PINs. Try again in ${LOCK_MINUTES} minutes or ask a manager.`);
+      if (out === "WRONG") throw new UnauthorizedException("Wrong PIN");
       return out;
     });
   }
@@ -170,14 +208,22 @@ export class AuthService {
         kraPin: tenants.kraPin, vatRegistered: tenants.vatRegistered }).from(tenants);
       const myRoles = await tx.select({ name: roles.name, branchId: userRoles.branchId })
         .from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(eq(userRoles.userId, ctx.userId));
-      return { user: u, tenant: t, roles: myRoles, permissions: [...ctx.permissions].sort(), sessionKind: ctx.sessionKind };
+      // signed in at a till (Feature 8): which one, so the till screens can use its branch
+      const [till] = ctx.deviceId && /^[0-9a-f-]{36}$/i.test(ctx.deviceId)
+        ? await tx.select({ id: tills.id, name: tills.name, branchId: tills.branchId, branchName: branches.name })
+          .from(tills).innerJoin(branches, eq(branches.id, tills.branchId)).where(eq(tills.id, ctx.deviceId))
+        : [];
+      return {
+        user: u, tenant: t, roles: myRoles, permissions: [...ctx.permissions].sort(), sessionKind: ctx.sessionKind,
+        till: till ?? null,
+      };
     });
   }
 
   private async createSession(tx: Tx, tenantId: string, userId: string, kind: "WEB" | "POS",
-                              deviceId: string | undefined, ip: string | null): Promise<SessionOut> {
+                              deviceId: string | undefined, ip: string | null, ttlHours = this.ttlHours(kind)): Promise<SessionOut> {
     const { token, hash } = newSessionToken();
-    const expiresAt = new Date(Date.now() + this.ttlHours(kind) * 3600_000);
+    const expiresAt = new Date(Date.now() + ttlHours * 3600_000);
     await tx.insert(sessions).values({ tenantId, userId, tokenHash: hash, kind, deviceId: deviceId ?? null, ip, expiresAt });
     return { token, expiresAt: expiresAt.toISOString(), userId, tenantId };
   }
