@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type AuditRow, type Branch } from "@/lib/api";
 import { useMe } from "@/components/app-shell";
+import { DashboardSnapshot } from "@/components/dashboard-snapshot";
 
 export default function Dashboard() {
   const { me, can } = useMe();
@@ -72,6 +73,8 @@ export default function Dashboard() {
 
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert ok">{notice}</div>}
+
+      <DashboardSnapshot />
 
       <div className="grid-2">
         <section className="card stack">

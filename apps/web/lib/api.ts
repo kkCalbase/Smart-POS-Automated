@@ -313,3 +313,30 @@ export interface TillDevice {
   revokedAt: string | null;
   signedIn: number;
 }
+
+export interface ReportSummary {
+  from: string;
+  to: string;
+  branchId: string | null;
+  totals: {
+    salesCount: number; voidedCount: number; takingsCents: number; refundsCount: number; refundsCents: number;
+    netTakingsCents: number; averageSaleCents: number; discountCents: number; vatCents: number; salesExVatCents: number;
+    /** only for people with finance.view_cost */
+    profit?: { cogsCents: number; grossProfitCents: number; marginBp: number; estimatedCostSalesCents: number; noCostSalesCents: number };
+  };
+  daily: { date: string; salesCount: number; takingsCents: number; refundsCents: number; netCents: number }[];
+  byMethod: Record<PaymentMethod, number>;
+  topProducts: { productId: string; name: string; unit: Unit; qtyMilli: number; salesCents: number; salesExVatCents: number; profitCents?: number | null }[];
+  cashiers: {
+    userId: string; name: string; salesCount: number; takingsCents: number; averageSaleCents: number;
+    voidedCount: number; discountCents: number; shiftsClosed: number; shiftsShort: number; varianceCents: number;
+  }[];
+  branches: { branchId: string; code: string; name: string; salesCount: number; takingsCents: number; refundsCents: number; netTakingsCents: number }[] | null;
+  vat: { category: "STANDARD" | "ZERO_RATED" | "EXEMPT" | "NON_VAT"; salesExVatCents: number; vatCents: number; salesCents: number }[];
+}
+
+export interface ReportAlerts {
+  stock: { outCount: number; lowCount: number };
+  runningLow: { name: string; unit: Unit; branch: string; qtyMilli: number; reorderLevelMilli: number }[];
+  openShifts: { id: string; cashier: string; branch: string; openedAt: string }[];
+}

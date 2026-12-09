@@ -37,6 +37,7 @@ const NAV: { href: string; label: string; permission?: string }[] = [
   { href: "/shift", label: "Cash-up", permission: "sales.sell" },
   { href: "/products", label: "Products", permission: "catalog.view" },
   { href: "/stock", label: "Stock", permission: "catalog.view" },
+   { href: "/reports", label: "Reports", permission: "reports.view" },
   { href: "/staff", label: "Staff", permission: "users.manage" },
   { href: "/tills", label: "Tills", permission: "reports.view" },
   { href: "/settings", label: "Settings", permission: "settings.manage" },
