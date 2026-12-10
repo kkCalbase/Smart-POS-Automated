@@ -81,11 +81,11 @@ beforeAll(async () => {
   ownerB = await login("shop-b", "owner@b.test", "a-long-password");
   cashier = await login("shop-a", "cashier@a.test", "staff-password");
   storekeeper = await login("shop-a", "store@a.test", "staff-password");
-    // since Feature 6, selling needs an open shift
+  // since Feature 6, selling needs an open shift
   await call("POST", "/shifts", { token: cashier, body: { branchId: hq, openingFloatCents: 0 } });
   await call("POST", "/shifts", { token: owner, body: { branchId: hq, openingFloatCents: 0 } });
   await call("POST", "/shifts", { token: ownerB, body: { branchId: B.branchId, openingFloatCents: 0 } });
-  
+
   const add = async (key: string, body: Record<string, unknown>) => {
     p[key] = (await call("POST", "/products", { token: owner, body })).body.id;
   };
@@ -145,21 +145,27 @@ describe("a cash sale", () => {
 });
 
 describe("M-Pesa, card and split payments", () => {
-  it("M-Pesa is never rounded and needs the transaction code", async () => {
-    const r = await sale(cashier, { payments: [{ method: "MPESA", amountCents: 67_575, reference: "slk4h7q2xp" }] });
+  it("M-Pesa moves whole shillings: paid wholly by M-Pesa, 675.75 rounds down to 675.00", async () => {
+    const r = await sale(cashier, { payments: [{ method: "MPESA", amountCents: 67_500, reference: "slk4h7q2xp" }] });
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ roundingCents: 0, amountDueCents: 67_575, changeCents: 0 });
-    expect(r.body.payments).toEqual([{ method: "MPESA", amountCents: 67_575, reference: "SLK4H7Q2XP" }]);
+    expect(r.body).toMatchObject({ totalCents: 67_575, roundingCents: -75, amountDueCents: 67_500, changeCents: 0 });
+    expect(r.body.payments).toEqual([{ method: "MPESA", amountCents: 67_500, reference: "SLK4H7Q2XP" }]);
+  });
+
+  it("an M-Pesa amount with cents is refused", async () => {
+    const r = await sale(cashier, { payments: [{ method: "MPESA", amountCents: 67_575, reference: "SLK4H7Q2XZ" }] });
+    expect(r.status).toBe(400);
+    expect(r.body.issues[0]).toMatchObject({ path: "payments.0.amountCents", message: "M-Pesa takes whole shillings only" });
   });
 
   it("the same M-Pesa code cannot be used twice", async () => {
-    const r = await sale(cashier, { payments: [{ method: "MPESA", amountCents: 67_575, reference: "SLK4H7Q2XP" }] });
+    const r = await sale(cashier, { payments: [{ method: "MPESA", amountCents: 67_500, reference: "SLK4H7Q2XP" }] });
     expect(r.status).toBe(409);
     expect(r.body.message).toMatch(/already been used/);
   });
 
   it("a badly typed M-Pesa code is refused", async () => {
-    const r = await sale(cashier, { payments: [{ method: "MPESA", amountCents: 67_575, reference: "12345" }] });
+    const r = await sale(cashier, { payments: [{ method: "MPESA", amountCents: 67_500, reference: "12345" }] });
     expect(r.status).toBe(400);
     expect(r.body.issues[0].path).toBe("payments.0.reference");
   });
@@ -230,7 +236,7 @@ describe("what can be sold", () => {
     const before = await stockOf("maize");
     const r = await call("POST", "/sales", { token: cashier, body: {
       branchId: hq, lines: [{ productId: p.maize, qtyMilli: before + 2_000 }],
-      expectedTotalCents: Math.round(((before + 2_000) * 15_075) / 1000), payments: [{ method: "MPESA", amountCents: Math.round(((before + 2_000) * 15_075) / 1000), reference: "SLK4H7Q2XR" }],
+      expectedTotalCents: Math.round(((before + 2_000) * 15_075) / 1000), payments: [{ method: "CARD", amountCents: Math.round(((before + 2_000) * 15_075) / 1000), reference: null }],
     } });
     expect(r.status).toBe(201);
     expect(await stockOf("maize")).toBe(-2_000);

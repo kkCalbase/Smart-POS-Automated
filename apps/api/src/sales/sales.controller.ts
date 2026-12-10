@@ -12,8 +12,14 @@ const Payment = z.object({
   method: z.enum(["CASH", "MPESA", "CARD"]),
   amountCents: cents.min(1, "Enter the amount paid"),
   reference: z.string().trim().toUpperCase().max(40).transform((v) => (v === "" ? null : v)).nullable().default(null),
-}).refine((p) => p.method !== "MPESA" || (p.reference !== null && /^[A-Z0-9]{10}$/.test(p.reference)), {
+  /** paid by a prompt on the customer's phone (Feature 10) instead of a typed-in code */
+  mpesaRequestId: z.string().uuid().nullable().default(null),
+}).refine((p) => p.method !== "MPESA" || p.mpesaRequestId !== null || (p.reference !== null && /^[A-Z0-9]{10}$/.test(p.reference)), {
   path: ["reference"], message: "Enter the 10-character M-Pesa code from the customer's message, e.g. SLK4H7Q2XP",
+}).refine((p) => p.mpesaRequestId === null || p.method === "MPESA", {
+  path: ["mpesaRequestId"], message: "Only M-Pesa payments come from a prompt",
+}).refine((p) => p.method !== "MPESA" || p.amountCents % 100 === 0, {
+  path: ["amountCents"], message: "M-Pesa takes whole shillings only",
 });
 
 const CreateSale = z.object({
@@ -60,7 +66,8 @@ export class SalesController {
     const q = parseBody(ListQuery, query);
     return this.sales.list(ctx, q.branchId, q.date, q.limit);
   }
-    /** GET /sales/by-number/HQ-RCP-000123 */
+
+  /** GET /sales/by-number/HQ-RCP-000123 */
   @Get("by-number/:number")
   @RequirePermission("sales.sell")
   byNumber(@Ctx() ctx: RequestContext, @Param("number") number: string) {
@@ -84,4 +91,3 @@ export class SalesController {
     return { ...value, replayed };
   }
 }
-

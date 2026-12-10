@@ -10,6 +10,7 @@ import { NumberingService } from "../tenancy/numbering.service.js";
 import { StockService } from "../stock/stock.service.js";
 import { ShiftsService } from "../shifts/shifts.service.js";
 import type { RequestContext } from "../common/context.js";
+import { claimPromptPayment, refuseCodeFromPrompt } from "../mpesa/claims.js";
 
 /** Kenya's standard VAT rate in basis points (16%). */
 export const STANDARD_VAT_BP = 1600;
@@ -25,11 +26,27 @@ export interface SaleInput {
   branchId: string;
   lines: { productId: string; qtyMilli: number }[];
   cartDiscountCents: number;
-  payments: { method: PaymentMethod; amountCents: number; reference: string | null }[];
+  payments: { method: PaymentMethod; amountCents: number; reference: string | null; mpesaRequestId?: string | null }[];
   /** what the till showed; if the server's total differs, prices changed and the cashier must look again */
   expectedTotalCents: number;
 }
 
+/**
+ * The till (Feature 5). Rules enforced here, not in the screen:
+ *  - the server prices every sale itself from the catalog; the till's total is only a check
+ *  - VAT follows the business settings at the moment of sale, and is recorded per line
+ *  - cash totals are rounded (per settings) only when the whole sale is paid in cash
+ *  - M-Pesa moves whole shillings only: a sale paid wholly by M-Pesa rounds down to the
+ *    shilling (the shop gives up the cents), and a payment by prompt must be paid, at
+ *    this branch, for exactly its amount, and goes on one sale only (Feature 10)
+ *  - M-Pesa and card never give change, and an M-Pesa code can be used only once
+ *  - discounts need sales.discount_small, and above 10% sales.discount_large
+ *  - each sale takes stock off through the stock ledger; stock may go below zero
+ *    (the shelf is the truth, the count gets fixed later) rather than block a customer
+ *  - sales are never edited; voiding needs sales.void and a reason, and puts the stock back
+ *  - every sale belongs to the cashier's open shift; a sale in a closed shift cannot be voided
+ *  - a sale with refunds cannot be voided (Feature 7); the day's takings are shown net of refunds
+ */
 @Injectable()
 export class SalesService {
   constructor(
@@ -89,9 +106,12 @@ export class SalesService {
 
     // 3. payments
     const allCash = input.payments.every((p) => p.method === "CASH");
+    const allMpesa = input.payments.every((p) => p.method === "MPESA");
     const step = settings!.cashRoundingCents;
     const { rounded: amountDue, adjustment: rounding } =
-      allCash && step > 0 ? cashRound(cart.total, step) : { rounded: cart.total, adjustment: 0 };
+      allCash && step > 0 ? cashRound(cart.total, step)
+      : allMpesa ? { rounded: cart.total - (cart.total % 100), adjustment: -(cart.total % 100) }
+      : { rounded: cart.total, adjustment: 0 };
     const paid = input.payments.reduce((s, p) => s + p.amountCents, 0);
     const nonCash = input.payments.filter((p) => p.method !== "CASH").reduce((s, p) => s + p.amountCents, 0);
     if (nonCash > amountDue) {
@@ -105,6 +125,18 @@ export class SalesService {
         message: `Payment is short by KES ${((amountDue - paid) / 100).toFixed(2)}`,
         issues: [{ path: "payments", message: "Not enough paid" }],
       });
+    }
+
+    // M-Pesa: a prompt payment must be paid and unused; a typed code must not be one that came by prompt
+    const payments: { method: PaymentMethod; amountCents: number; reference: string | null; mpesaRequestId: string | null }[] = [];
+    for (const p of input.payments) {
+      let reference = p.reference;
+      if (p.method === "MPESA" && p.mpesaRequestId) {
+        reference = await claimPromptPayment(tx, { requestId: p.mpesaRequestId, branchId: branch.id, amountCents: p.amountCents });
+      } else if (p.method === "MPESA" && reference) {
+        await refuseCodeFromPrompt(tx, reference);
+      }
+      payments.push({ ...p, reference, mpesaRequestId: p.method === "MPESA" ? p.mpesaRequestId ?? null : null });
     }
 
     // 4. save it, numbered, and take the stock off
@@ -128,8 +160,9 @@ export class SalesService {
         unitCostCents: it.product.costPriceCents,
       };
     }));
-    await mpesaOnce(() => tx.insert(salePayments).values(input.payments.map((p) => ({
-      tenantId: ctx.tenantId, saleId: sale!.id, method: p.method, amountCents: p.amountCents, reference: p.reference,
+    await mpesaOnce(() => tx.insert(salePayments).values(payments.map((p) => ({
+      tenantId: ctx.tenantId, saleId: sale!.id, method: p.method, amountCents: p.amountCents,
+      reference: p.reference, mpesaRequestId: p.mpesaRequestId,
     }))));
     for (const it of items) {
       await this.stock.move(tx, ctx, {
@@ -254,7 +287,7 @@ export class SalesService {
     return this.detail(tx, id);
   }
 
-  //  helpers
+  // ------------------------------------------------------------------ helpers
 
   private checkDiscount(ctx: RequestContext, discount: number, gross: number) {
     if (discount === 0) return;
@@ -291,8 +324,11 @@ export class SalesService {
     const saleRefunds = await tx.select({
       id: refunds.id, number: refunds.number, method: refunds.method, amountCents: refunds.amountCents, createdAt: refunds.createdAt,
     }).from(refunds).where(eq(refunds.saleId, id)).orderBy(asc(refunds.createdAt));
-    const payments = await tx.select({ method: salePayments.method, amountCents: salePayments.amountCents, reference: salePayments.reference })
-      .from(salePayments).where(eq(salePayments.saleId, id));
+    // a prompt payment's M-Pesa code may arrive after the sale, with Safaricom's callback
+    const payments = await tx.select({
+      method: salePayments.method, amountCents: salePayments.amountCents,
+      reference: sql<string | null>`coalesce(sale_payments.reference, (select m.receipt_number from mpesa_requests m where m.id = sale_payments.mpesa_request_id))`,
+    }).from(salePayments).where(eq(salePayments.saleId, id));
     return {
       ...s,
       createdAt: s.createdAt.toISOString(),
@@ -316,6 +352,9 @@ async function mpesaOnce<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } catch (err) {
     const pg = ((err as { cause?: unknown }).cause ?? err) as { code?: string; constraint?: string };
+    if (pg.code === "23505" && pg.constraint === "sale_payments_request_once") {
+      throw new ConflictException("This M-Pesa payment is already on another sale");
+    }
     if (pg.code === "23505" && pg.constraint === "sale_payments_mpesa_once") {
       throw new ConflictException({
         message: "This M-Pesa code has already been used on another sale",
