@@ -1,4 +1,11 @@
-import { bigint, bigserial, boolean, char, customType, inet,  integer,
+import {
+  bigint,
+  bigserial,
+  boolean,
+  char,
+  customType,
+  inet,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -147,7 +154,6 @@ export const idempotencyKeys = pgTable(
   (t) => [primaryKey({ columns: [t.tenantId, t.key] })],
 );
 
-
 export const productCategories = pgTable("product_categories", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: uuid("tenant_id").notNull(),
@@ -170,7 +176,6 @@ export const products = pgTable("products", {
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
-
 
 export const stockReceipts = pgTable("stock_receipts", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -222,7 +227,6 @@ export const stockMovements = pgTable("stock_movements", {
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 
-
 export const sales = pgTable("sales", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: uuid("tenant_id").notNull(),
@@ -243,7 +247,7 @@ export const sales = pgTable("sales", {
   status: text("status").notNull().default("COMPLETED"),
   voidedAt: ts("voided_at"),
   voidedBy: uuid("voided_by"),
-  voidReason: text("void_reason"), 
+  voidReason: text("void_reason"),
   createdAt: ts("created_at").notNull().defaultNow(),
   shiftId: uuid("shift_id"),
 });
@@ -264,7 +268,7 @@ export const saleLines = pgTable("sale_lines", {
   netCents: bigint("net_cents", { mode: "number" }).notNull(),
   taxCents: bigint("tax_cents", { mode: "number" }).notNull(),
   totalCents: bigint("total_cents", { mode: "number" }).notNull(),
-   unitCostCents: bigint("unit_cost_cents", { mode: "number" }),
+  unitCostCents: bigint("unit_cost_cents", { mode: "number" }),
 });
 
 export const salePayments = pgTable("sale_payments", {
@@ -274,8 +278,9 @@ export const salePayments = pgTable("sale_payments", {
   method: text("method").notNull(),
   amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
   reference: text("reference"),
+  /** set when the customer paid by a prompt on their phone (Feature 10) */
+  mpesaRequestId: uuid("mpesa_request_id"),
 });
-
 
 export const shifts = pgTable("shifts", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -305,7 +310,6 @@ export const shiftCashMovements = pgTable("shift_cash_movements", {
   userId: uuid("user_id").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
-
 
 export const refunds = pgTable("refunds", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -339,7 +343,6 @@ export const refundLines = pgTable("refund_lines", {
   totalCents: bigint("total_cents", { mode: "number" }).notNull(),
 });
 
-
 export const tills = pgTable("tills", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: uuid("tenant_id").notNull(),
@@ -351,4 +354,39 @@ export const tills = pgTable("tills", {
   lastSeenAt: ts("last_seen_at"),
   revokedAt: ts("revoked_at"),
   revokedBy: uuid("revoked_by"),
+});
+
+export const mpesaSettings = pgTable("mpesa_settings", {
+  tenantId: uuid("tenant_id").primaryKey(),
+  environment: text("environment").notNull(),
+  kind: text("kind").notNull(),
+  shortcode: text("shortcode").notNull(),
+  tillNumber: text("till_number"),
+  accountReference: text("account_reference"),
+  consumerKeyEnc: text("consumer_key_enc").notNull(),
+  consumerSecretEnc: text("consumer_secret_enc").notNull(),
+  passkeyEnc: text("passkey_enc").notNull(),
+  keyHint: text("key_hint").notNull(),
+  updatedBy: uuid("updated_by").notNull(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const mpesaRequests = pgTable("mpesa_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  requestedBy: uuid("requested_by").notNull(),
+  phone: text("phone").notNull(),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  status: text("status").notNull().default("PENDING"),
+  callbackTokenHash: bytea("callback_token_hash").notNull(),
+  sentAt: ts("sent_at"),
+  merchantRequestId: text("merchant_request_id"),
+  checkoutRequestId: text("checkout_request_id"),
+  resultCode: text("result_code"),
+  resultMessage: text("result_message"),
+  receiptNumber: text("receipt_number"),
+  paidAt: ts("paid_at"),
+  lastCheckedAt: ts("last_checked_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
 });
