@@ -5,7 +5,6 @@ import { formatMoney } from "@kyapta/money";
 import { shortDay } from "@/lib/dates";
 
 export interface DayValue { date: string; cents: number; detail?: string }
-
 export function DailyChart({ days, height = 220, width = 760, label }: { days: DayValue[]; height?: number; width?: number; label: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const pad = { top: 12, right: 8, bottom: 26, left: 64 };
