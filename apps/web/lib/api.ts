@@ -340,3 +340,39 @@ export interface ReportAlerts {
   runningLow: { name: string; unit: Unit; branch: string; qtyMilli: number; reorderLevelMilli: number }[];
   openShifts: { id: string; cashier: string; branch: string; openedAt: string }[];
 }
+
+/** M-Pesa connection in Settings (Feature 10). The keys themselves never come back. */
+export interface MpesaSettings {
+  configured: boolean;
+  environment?: "SANDBOX" | "PRODUCTION";
+  kind?: "TILL" | "PAYBILL";
+  shortcode?: string;
+  tillNumber?: string | null;
+  accountReference?: string | null;
+  /** last 4 characters of the saved consumer key */
+  keyHint?: string;
+  updatedAt?: string;
+  updatedBy?: string | null;
+  /** false until DATA_ENCRYPTION_KEY is set on the API */
+  canSave: boolean;
+  /** true when Safaricom can call the API back; otherwise tills ask every few seconds */
+  callbacks: boolean;
+}
+
+/** A payment prompt sent to a customer's phone. */
+export interface MpesaRequest {
+  id: string;
+  branchId: string;
+  status: "PENDING" | "PAID" | "FAILED";
+  amountCents: number;
+  /** masked, e.g. "0712 *** 678" */
+  phone: string;
+  /** the M-Pesa code; may arrive a little after the payment */
+  receiptNumber: string | null;
+  /** why it failed, in words for the customer */
+  message: string | null;
+  /** already on a sale */
+  used: boolean;
+  createdAt: string;
+  paidAt: string | null;
+}
