@@ -1,19 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { cashRound, formatMoney, parseMoney, priceCart, type CartResult, type TaxCategory } from "@kyapta/money";
-import { api, ApiError, type Branch, type BusinessSettings, type PaymentMethod, type Product, type Sale, type Shift } from "@/lib/api";
+import { api, ApiError, type Branch, type BusinessSettings, type MpesaRequest, type PaymentMethod, type Product, type Sale, type Shift } from "@/lib/api";
 import { isWholeUnit, parseQtyInput, unitShort } from "@/lib/quantity";
 import { useMe } from "@/components/app-shell";
 import { ProductPicker } from "@/components/receive-goods";
 import { SaleReceipt } from "@/components/sale-receipt";
 import { OpenShiftForm } from "@/components/shift-forms";
+import { MpesaPrompt } from "@/components/mpesa-prompt";
 
 /** Kenya's standard VAT rate; the server applies the same rate and checks the total. */
 const VAT_BP = 1600;
 
 type Mode = PaymentMethod | "SPLIT";
+type Payment = { method: PaymentMethod; amountCents: number; reference: string | null; mpesaRequestId?: string | null };
 interface CartLine { product: Product; qty: string }
 
 /**
@@ -36,6 +38,10 @@ export default function TillPage() {
   const [mpesaAmount, setMpesaAmount] = useState("");
   const [cardRef, setCardRef] = useState("");
   const [cardAmount, setCardAmount] = useState("");
+  // M-Pesa prompts (Feature 10): offered once a manager has connected M-Pesa in Settings
+  const [promptReady, setPromptReady] = useState(false);
+  const [mpesaHow, setMpesaHow] = useState<"PROMPT" | "CODE">("PROMPT");
+  const [promptWaiting, setPromptWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Sale | null>(null);
@@ -47,9 +53,14 @@ export default function TillPage() {
     api<BusinessSettings>("/settings").then(setSettings).catch(() => setError("Could not load business settings"));
     api<Branch[]>("/branches").then(setBranches).catch(() => setError("Could not load branches"));
     api<Shift | null>("/shifts/current").then(setShift).catch(() => setError("Could not load your shift"));
+    api<{ ready: boolean }>("/mpesa/ready").then((r) => setPromptReady(r.ready)).catch(() => undefined);
   }, []);
 
   useEffect(() => { if (done) newSaleButton.current?.focus(); }, [done]);
+  const onPromptWaiting = useCallback((w: boolean) => setPromptWaiting(w), []);
+  // set below, once the sale is priced; lets the prompt hand its payment to the till
+  const payByPrompt = useRef<(p: MpesaRequest) => void>(() => undefined);
+  const onPromptPaid = useCallback((p: MpesaRequest) => payByPrompt.current(p), []);
 
   if (!can("sales.sell")) return <div className="alert error">You do not have permission to sell.</div>;
   if (shift === undefined) return <p className="muted">Loading…</p>;
@@ -63,7 +74,7 @@ export default function TillPage() {
     );
   }
 
-  // totals
+  // ----------------------------------------------------------- totals
   const quantities = cart.map((l) => parseQtyInput(l.qty, l.product.unit));
   const discountCents = discount.trim() ? safeMoney(discount) : 0;
   let priced: CartResult | null = null;
@@ -85,15 +96,21 @@ export default function TillPage() {
   }
   const total = priced?.total ?? 0;
   const roundingStep = settings?.cashRoundingCents ?? 0;
-  const due = mode === "CASH" && roundingStep > 0 && priced ? cashRound(total, roundingStep).rounded : total;
+  // cash rounds per the settings; M-Pesa moves whole shillings only, so it drops the cents
+  const due = mode === "CASH" && roundingStep > 0 && priced ? cashRound(total, roundingStep).rounded
+    : mode === "MPESA" ? total - (total % 100)
+    : total;
+  const byPrompt = mode === "MPESA" && promptReady && mpesaHow === "PROMPT";
 
-  // Payments
-  const payments: { method: PaymentMethod; amountCents: number; reference: string | null }[] = [];
+  // ----------------------------------------------------------- payments
+  const payments: Payment[] = [];
   let paymentProblem: string | null = null;
   if (mode === "CASH") {
     const cash = tendered.trim() ? safeMoney(tendered) : due;
     if (cash === null) paymentProblem = "Enter the cash received";
     else payments.push({ method: "CASH", amountCents: cash, reference: null });
+  } else if (byPrompt) {
+    // paid on the customer's phone: the prompt hands the payment over when it arrives
   } else if (mode === "MPESA") {
     payments.push({ method: "MPESA", amountCents: due, reference: mpesaCode.trim().toUpperCase() });
     if (!/^[A-Z0-9]{10}$/i.test(mpesaCode.trim())) paymentProblem = "Enter the 10-character M-Pesa code";
@@ -104,6 +121,7 @@ export default function TillPage() {
     const c = cardAmount.trim() ? safeMoney(cardAmount) : 0;
     if (m === null || c === null) paymentProblem = "Check the amounts";
     else {
+      if (m % 100 !== 0) paymentProblem = "M-Pesa takes whole shillings only";
       if (m > 0) {
         payments.push({ method: "MPESA", amountCents: m, reference: mpesaCode.trim().toUpperCase() });
         if (!/^[A-Z0-9]{10}$/i.test(mpesaCode.trim())) paymentProblem = "Enter the 10-character M-Pesa code";
@@ -118,10 +136,10 @@ export default function TillPage() {
   }
   const paid = payments.reduce((s, p) => s + p.amountCents, 0);
   const change = paid - due;
-  if (!paymentProblem && priced && change < 0) paymentProblem = `Short by ${formatMoney(-change)}`;
+  if (!paymentProblem && priced && change < 0 && !byPrompt) paymentProblem = `Short by ${formatMoney(-change)}`;
   const ready = Boolean(priced) && !priceError && !paymentProblem && !busy && branchId;
 
-  // actions
+  // ----------------------------------------------------------- actions
   function add(p: Product) {
     setError(null);
     setCart((c) => {
@@ -140,18 +158,18 @@ export default function TillPage() {
 
   function reset() {
     setCart([]); setDiscount(""); setMode("CASH"); setTendered(""); setMpesaCode(""); setMpesaAmount("");
-    setCardRef(""); setCardAmount(""); setError(null); setDone(null); setKey(crypto.randomUUID());
+    setCardRef(""); setCardAmount(""); setError(null); setDone(null); setKey(crypto.randomUUID()); setMpesaHow("PROMPT");
   }
 
-  async function complete() {
-    if (!ready || !priced) return;
+  async function complete(paidBy?: Payment[]) {
+    if (!priced || !branchId || busy || (!paidBy && !ready)) return;
     setBusy(true);
     setError(null);
     try {
       const sale = await api<Sale>("/sales", {
         method: "POST", idempotencyKey: key,
         body: JSON.stringify({
-          branchId, cartDiscountCents: discountCents ?? 0, expectedTotalCents: priced.total, payments,
+          branchId, cartDiscountCents: discountCents ?? 0, expectedTotalCents: priced.total, payments: paidBy ?? payments,
           lines: cart.map((l, i) => ({ productId: l.product.id, qtyMilli: quantities[i] })),
         }),
       });
@@ -172,11 +190,15 @@ export default function TillPage() {
     }
   }
 
+  // the customer paid on their phone: complete the sale with that payment
+  payByPrompt.current = (p: MpesaRequest) =>
+    void complete([{ method: "MPESA", amountCents: p.amountCents, reference: p.receiptNumber, mpesaRequestId: p.id }]);
+
   const notes = quickCash(due);
 
   return (
     <div className="till">
-      <section className="till-cart card stack">
+      <section className={`till-cart card stack${promptWaiting ? " till-locked" : ""}`} inert={promptWaiting}>
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2 style={{ margin: 0 }}>Sale</h2>
           <span className="muted small">
@@ -229,13 +251,13 @@ export default function TillPage() {
           {(priced?.discount ?? 0) > 0 && <Row label="Discount" value={`−${formatMoney(priced!.discount)}`} />}
           {settings?.vatRegistered && <Row label="VAT" value={formatMoney(priced?.tax ?? 0)} muted />}
           <div className="till-total"><span>Total</span><strong>{formatMoney(total)}</strong></div>
-          {due !== total && <Row label={`To pay (cash, rounded)`} value={formatMoney(due)} />}
+          {due !== total && <Row label={mode === "MPESA" ? "To pay (M-Pesa, whole shillings)" : "To pay (cash, rounded)"} value={formatMoney(due)} />}
         </div>
 
         {can("sales.discount_small") && (
           <label className="small">
             Discount (KES)
-            <input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" placeholder="0.00" />
+            <input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" placeholder="0.00" disabled={promptWaiting} />
             {discountCents === null && <span className="field-error">Not a valid amount</span>}
             {priceError && <span className="field-error">{priceError}</span>}
             {!can("sales.discount_large") && <span className="muted">Up to 10% of the sale</span>}
@@ -244,13 +266,23 @@ export default function TillPage() {
 
         <div className="segmented pay-modes">
           {(["CASH", "MPESA", "CARD", "SPLIT"] as Mode[]).map((m) => (
-            <button key={m} type="button" className={mode === m ? "on" : ""} onClick={() => { setMode(m); setTendered(""); }}>
+            <button key={m} type="button" className={mode === m ? "on" : ""} disabled={promptWaiting} onClick={() => { setMode(m); setTendered(""); }}>
               {m === "CASH" ? "Cash" : m === "MPESA" ? "M-Pesa" : m === "CARD" ? "Card" : "Split"}
             </button>
           ))}
         </div>
 
-        {(mode === "MPESA" || mode === "SPLIT") && (
+        {mode === "MPESA" && promptReady && (
+          <div className="segmented mpesa-how">
+            <button type="button" className={mpesaHow === "PROMPT" ? "on" : ""} disabled={promptWaiting} onClick={() => setMpesaHow("PROMPT")}>Send to phone</button>
+            <button type="button" className={mpesaHow === "CODE" ? "on" : ""} disabled={promptWaiting} onClick={() => setMpesaHow("CODE")}>Type the code</button>
+          </div>
+        )}
+        {byPrompt && branchId && (
+          <MpesaPrompt branchId={branchId} amountCents={due} disabled={!priced || Boolean(priceError) || busy || due < 100}
+            onPaid={onPromptPaid} onWaitingChange={onPromptWaiting} />
+        )}
+        {((mode === "MPESA" && !byPrompt) || mode === "SPLIT") && (
           <div className="form-grid">
             {mode === "SPLIT" && <label>M-Pesa amount<input value={mpesaAmount} onChange={(e) => setMpesaAmount(e.target.value)} inputMode="decimal" placeholder="0.00" /></label>}
             <label>
@@ -287,9 +319,13 @@ export default function TillPage() {
         {priced && paymentProblem && <p className="field-error" style={{ margin: 0 }}>{paymentProblem}</p>}
         {error && <div className="alert error" role="alert">{error}</div>}
 
-        <button type="button" className="till-complete" disabled={!ready} onClick={complete}>
-          {busy ? "Completing…" : priced ? `Complete sale · ${formatMoney(due)}` : "Complete sale"}
-        </button>
+        {byPrompt ? (
+          busy && <p className="muted" style={{ margin: 0 }}>Paid. Completing the sale…</p>
+        ) : (
+          <button type="button" className="till-complete" disabled={!ready} onClick={() => complete()}>
+            {busy ? "Completing…" : priced ? `Complete sale · ${formatMoney(due)}` : "Complete sale"}
+          </button>
+        )}
       </aside>
 
       {done && (

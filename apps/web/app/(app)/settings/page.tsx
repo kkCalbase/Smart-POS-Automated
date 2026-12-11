@@ -4,7 +4,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, fieldErrors, type BusinessSettings } from "@/lib/api";
 import { useMe } from "@/components/app-shell";
 import { ReceiptPreview } from "@/components/receipt-preview";
+import { MpesaSettingsCard } from "@/components/mpesa-settings";
 
+/**
+ * Business settings: the details printed on every receipt and invoice.
+ * The form edits a local copy; the receipt on the right redraws as you type;
+ * Save sends only the fields you changed.
+ */
 export default function SettingsPage() {
   const { can, refresh } = useMe();
   const [saved, setSaved] = useState<BusinessSettings | null>(null);
@@ -123,7 +129,7 @@ export default function SettingsPage() {
                 <option value={1000}>Nearest KES 10</option>
               </select>
             </Field>
-            <p className="muted small">M-Pesa and card payments are never rounded.</p>
+            <p className="muted small">Card payments are never rounded. M-Pesa moves whole shillings only, so a sale paid wholly by M-Pesa drops the cents.</p>
           </section>
 
           <div className="row">
@@ -141,6 +147,8 @@ export default function SettingsPage() {
           <ReceiptPreview s={draft} />
         </aside>
       </div>
+
+      <MpesaSettingsCard />
     </div>
   );
 }
