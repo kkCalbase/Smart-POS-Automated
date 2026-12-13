@@ -45,6 +45,13 @@ function ManagerSnapshot() {
         <Compare label="Net takings today" cents={t?.netTakingsCents} before={lastWeek?.totals.netTakingsCents} hero />
         <Compare label="Sales today" count={t?.salesCount} before={lastWeek?.totals.salesCount} />
         {t?.profit && <Compare label="Gross profit today" cents={t.profit.grossProfitCents} before={lastWeek?.totals.profit?.grossProfitCents} />}
+        {now && now.accounts.owedNowCents > 0 && (
+          <div className="stat">
+            <span className="muted small">Owed to you</span>
+            <strong>{formatMoney(now.accounts.owedNowCents)}</strong>
+            <Link href="/customers" className="small">{now.accounts.customersOwing} customer{now.accounts.customersOwing === 1 ? "" : "s"}</Link>
+          </div>
+        )}
         <div className="stat">
           <span className="muted small">Needs attention</span>
           <strong style={{ fontSize: 18 }}>

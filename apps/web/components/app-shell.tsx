@@ -5,6 +5,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, ApiError, type Me } from "@/lib/api";
 
+/**
+ * The signed-in frame around every back-office page: sidebar, top bar and the
+ * current user. It loads /auth/me once and shares it with every page through
+ * useMe(), so pages don't each ask "who am I?". If the session is missing or
+ * expired, it sends the person to the sign-in page.
+ */
+
 interface Session {
   me: Me;
   can: (permission: string) => boolean;
@@ -28,9 +35,10 @@ const NAV: { href: string; label: string; permission?: string }[] = [
   { href: "/till", label: "Till", permission: "sales.sell" },
   { href: "/sales", label: "Sales", permission: "sales.sell" },
   { href: "/shift", label: "Cash-up", permission: "sales.sell" },
+  { href: "/customers", label: "Customers", permission: "customers.view" },
   { href: "/products", label: "Products", permission: "catalog.view" },
   { href: "/stock", label: "Stock", permission: "catalog.view" },
-   { href: "/reports", label: "Reports", permission: "reports.view" },
+  { href: "/reports", label: "Reports", permission: "reports.view" },
   { href: "/staff", label: "Staff", permission: "users.manage" },
   { href: "/tills", label: "Tills", permission: "reports.view" },
   { href: "/settings", label: "Settings", permission: "settings.manage" },
