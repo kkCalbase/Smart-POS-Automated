@@ -18,13 +18,15 @@ const SLOW_AFTER_S = 60;
  * closed, the sale failed, the customer paid after the cashier stopped waiting) are
  * listed underneath, so the money is never lost.
  */
-export function MpesaPrompt({ branchId, amountCents, disabled, onPaid, onWaitingChange }: {
+export function MpesaPrompt({ branchId, amountCents, disabled, onPaid, onWaitingChange, useLabel = "Use for this sale" }: {
   branchId: string;
   /** whole shillings: M-Pesa cannot take cents */
   amountCents: number;
   disabled: boolean;
   onPaid: (payment: MpesaRequest) => void;
   onWaitingChange: (waiting: boolean) => void;
+  /** the button on a paid prompt that is not used yet */
+  useLabel?: string;
 }) {
   const [phone, setPhone] = useState("");
   const [request, setRequest] = useState<MpesaRequest | null>(null);
@@ -149,7 +151,7 @@ export function MpesaPrompt({ branchId, amountCents, disabled, onPaid, onWaiting
                 <span className="muted"> · {new Date(u.paidAt ?? u.createdAt).toLocaleTimeString("en-KE", { hour: "2-digit", minute: "2-digit" })}</span>
               </span>
               {u.amountCents === amountCents && !disabled
-                ? <button type="button" className="secondary small" onClick={() => onPaid(u)}>Use for this sale</button>
+                ? <button type="button" className="secondary small" onClick={() => onPaid(u)}>{useLabel}</button>
                 : <span className="muted small">{disabled ? "" : "Different amount"}</span>}
             </div>
           ))}
