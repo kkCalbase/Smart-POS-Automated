@@ -14,11 +14,6 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-/**
- * Typed mirror of migrations/*.sql. The SQL files are the source of truth
- * (they carry RLS policies, triggers and grants that Drizzle cannot express);
- * this file gives the API typed queries over the same tables.
- */
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
@@ -231,6 +226,8 @@ export const sales = pgTable("sales", {
   id: uuid("id").primaryKey().defaultRandom(),
   tenantId: uuid("tenant_id").notNull(),
   branchId: uuid("branch_id").notNull(),
+  /** who the sale was for; always set when part of it is on account (Feature 11) */
+  customerId: uuid("customer_id"),
   number: text("number").notNull(),
   cashierId: uuid("cashier_id").notNull(),
   pricesIncludeTax: boolean("prices_include_tax").notNull(),
@@ -388,5 +385,40 @@ export const mpesaRequests = pgTable("mpesa_requests", {
   receiptNumber: text("receipt_number"),
   paidAt: ts("paid_at"),
   lastCheckedAt: ts("last_checked_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const customers = pgTable("customers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  kraPin: text("kra_pin"),
+  notes: text("notes"),
+  creditLimitCents: bigint("credit_limit_cents", { mode: "number" }).notNull().default(0),
+  balanceCents: bigint("balance_cents", { mode: "number" }).notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const customerLedger = pgTable("customer_ledger", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tenantId: uuid("tenant_id").notNull(),
+  customerId: uuid("customer_id").notNull(),
+  branchId: uuid("branch_id").notNull(),
+  kind: text("kind").notNull(),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  balanceAfter: bigint("balance_after", { mode: "number" }).notNull(),
+  saleId: uuid("sale_id"),
+  refundId: uuid("refund_id"),
+  number: text("number"),
+  method: text("method"),
+  reference: text("reference"),
+  mpesaRequestId: uuid("mpesa_request_id"),
+  shiftId: uuid("shift_id"),
+  note: text("note"),
+  createdBy: uuid("created_by").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
