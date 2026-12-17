@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { formatMoney } from "@kyapta/money";
 import { api, type Branch, type ReportSummary } from "@/lib/api";
 import { useMe } from "@/components/app-shell";
@@ -139,14 +140,29 @@ export default function ReportsPage() {
               <SectionHead title="How customers paid" />
               <table>
                 <tbody>
-                  {(["CASH", "MPESA", "CARD"] as const).map((m) => (
+                  {(["CASH", "MPESA", "CARD", ...(data.byMethod.ACCOUNT ? ["ACCOUNT" as const] : [])] as const).map((m) => (
                     <tr key={m}><td>{METHOD_LABEL[m]}</td><td className="num">{money(data.byMethod[m])}</td>
                       <td className="num muted small">{t.netTakingsCents > 0 ? `${Math.round((data.byMethod[m] / t.netTakingsCents) * 100)}%` : ""}</td></tr>
                   ))}
                   <tr className="total-row"><td>Net takings</td><td className="num">{money(t.netTakingsCents)}</td><td /></tr>
                 </tbody>
               </table>
-              <p className="muted small" style={{ margin: 0 }}>Cash is after change given; each method is after refunds paid by it.</p>
+              <p className="muted small" style={{ margin: 0 }}>Cash is after change given; each method is after refunds paid by it.
+                {data.byMethod.ACCOUNT ? " On account is sold now, paid later." : ""}</p>
+            </section>
+
+            <section className="card stack">
+              <SectionHead title="Customer credit" />
+              <table>
+                <tbody>
+                  <tr><td>Sold on account</td><td className="num">{money(data.accounts.soldOnAccountCents)}</td></tr>
+                  <tr><td>Paid back by customers ({data.accounts.paymentsCount})</td><td className="num">{money(data.accounts.paidBackCents)}</td></tr>
+                  <tr className="total-row"><td>Owed to you now, all branches</td><td className="num">{money(data.accounts.owedNowCents)}</td></tr>
+                </tbody>
+              </table>
+              <p className="muted small" style={{ margin: 0 }}>
+                {data.accounts.customersOwing} customer{data.accounts.customersOwing === 1 ? "" : "s"} owe money. <Link href="/customers">See who</Link>
+              </p>
             </section>
 
             <section className="card stack">

@@ -32,6 +32,12 @@ export default function SalesPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // /sales?receipt=HQ-RCP-000012 (from a customer's statement) opens that receipt
+    const asked = new URLSearchParams(window.location.search).get("receipt");
+    if (asked) {
+      api<Sale>(`/sales/by-number/${encodeURIComponent(asked)}`)
+        .then((sale) => setPanel({ kind: "sale", sale, refunding: false })).catch(() => setError(`Receipt ${asked} not found`));
+    }
     api<BusinessSettings>("/settings").then(setSettings).catch(() => undefined);
     api<Branch[]>("/branches").then((b) => { setBranches(b); setBranchId(b[0]?.id ?? ""); })
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load branches"));
@@ -109,6 +115,7 @@ export default function SalesPage() {
           <Stat label="Cash" value={formatMoney(s.byMethod.CASH)} />
           <Stat label="M-Pesa" value={formatMoney(s.byMethod.MPESA)} />
           <Stat label="Card" value={formatMoney(s.byMethod.CARD)} />
+          {(s.byMethod.ACCOUNT ?? 0) !== 0 && <Stat label="On account" value={formatMoney(s.byMethod.ACCOUNT)} />}
           {settings?.vatRegistered && <Stat label="VAT on sales" value={formatMoney(s.taxCents)} />}
         </div>
       )}

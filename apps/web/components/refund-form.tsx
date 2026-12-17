@@ -5,6 +5,11 @@ import { formatMoney } from "@kyapta/money";
 import { api, fieldErrors, type PaymentMethod, type Refund, type Sale, type ShiftDay } from "@/lib/api";
 import { formatQty, parseQtyInput, unitShort } from "@/lib/quantity";
 
+/**
+ * Refund some or all of a sale. Choose how many of each item came back; the
+ * amount follows what the customer actually paid for them (discounts and VAT
+ * included). The server works out the final figure and prints it on the credit note.
+ */
 export function RefundForm({ sale, branchId, onCancel, onDone }: {
   sale: Sale; branchId: string; onCancel: () => void; onDone: (r: Refund) => void;
 }) {
@@ -53,7 +58,7 @@ export function RefundForm({ sale, branchId, onCancel, onDone }: {
         method: "POST", idempotencyKey: key,
         body: JSON.stringify({
           saleId: sale.id, branchId, restock, method, reason,
-          reference: method === "CASH" ? null : reference,
+          reference: method === "CASH" || method === "ACCOUNT" ? null : reference,
           shiftId: method === "CASH" ? shiftId || null : null,
           lines: chosen.map((r) => ({ saleLineId: r.line.id, qtyMilli: r.milli })),
         }),
@@ -105,7 +110,9 @@ export function RefundForm({ sale, branchId, onCancel, onDone }: {
             <option value="CASH">Cash from a till drawer</option>
             <option value="MPESA">M-Pesa</option>
             <option value="CARD">Card</option>
+            {sale.customer && <option value="ACCOUNT">Take it off {sale.customer.name}&apos;s account</option>}
           </select>
+          {errors.method && <span className="field-error">{errors.method}</span>}
         </label>
         {method === "CASH" && (
           <label>

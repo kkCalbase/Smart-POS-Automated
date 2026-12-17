@@ -4,10 +4,15 @@ import { formatMoney } from "@kyapta/money";
 import type { BusinessSettings, PaymentMethod, Sale } from "@/lib/api";
 import { formatQty } from "@/lib/quantity";
 
-export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: "Cash", MPESA: "M-Pesa", CARD: "Card" };
+export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: "Cash", MPESA: "M-Pesa", CARD: "Card", ACCOUNT: "On account" };
 const TAX_LABEL: Record<string, string> = { STANDARD: "VAT 16%", ZERO_RATED: "Zero-rated", EXEMPT: "Exempt", NON_VAT: "" };
 const money = (c: number) => formatMoney(c).replace("KES ", "");
 
+/**
+ * A real till receipt, drawn from the saved sale. Everything printed here comes
+ * from the server's record, never from the till's own arithmetic. Wrapped in
+ * .print-area so that printing the page prints only the receipt (80 mm paper).
+ */
 export function SaleReceipt({ sale, settings }: { sale: Sale; settings: BusinessSettings | null }) {
   const vatByCategory = new Map<string, { net: number; tax: number }>();
   for (const l of sale.lines) {
@@ -59,7 +64,7 @@ export function SaleReceipt({ sale, settings }: { sale: Sale; settings: Business
       <div className="receipt-row receipt-total"><span>TOTAL KES</span><span>{money(sale.totalCents)}</span></div>
       {sale.roundingCents !== 0 && (
         <>
-          <div className="receipt-row muted"><span>Cash rounding</span><span>{sale.roundingCents > 0 ? "+" : "−"}{money(Math.abs(sale.roundingCents))}</span></div>
+          <div className="receipt-row muted"><span>{sale.payments.every((p) => p.method === "MPESA") ? "M-Pesa rounding" : "Cash rounding"}</span><span>{sale.roundingCents > 0 ? "+" : "−"}{money(Math.abs(sale.roundingCents))}</span></div>
           <div className="receipt-row receipt-total"><span>TO PAY</span><span>{money(sale.amountDueCents)}</span></div>
         </>
       )}
@@ -70,6 +75,19 @@ export function SaleReceipt({ sale, settings }: { sale: Sale; settings: Business
         </div>
       ))}
       {sale.changeCents > 0 && <div className="receipt-row receipt-total"><span>CHANGE</span><span>{money(sale.changeCents)}</span></div>}
+      {sale.customer && (
+        <>
+          <div className="receipt-rule" />
+          <div className="receipt-row"><span>Customer</span><span>{sale.customer.name}</span></div>
+          {sale.customer.balanceAfterCents !== null && (
+            <>
+              <div className="receipt-row receipt-total"><span>OWES NOW</span><span>{money(sale.customer.balanceAfterCents)}</span></div>
+              {/* a sale on account is signed for, as in the credit book */}
+              <div className="receipt-sign">Customer&apos;s signature</div>
+            </>
+          )}
+        </>
+      )}
       <div className="receipt-rule" />
       {sale.status === "VOIDED" && <div className="receipt-center muted">Voided: {sale.voidReason}</div>}
       {sale.vatRegistered && <div className="receipt-center muted">eTIMS control number and QR print here</div>}
