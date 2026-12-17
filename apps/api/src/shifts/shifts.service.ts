@@ -2,7 +2,7 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException,
 } from "@nestjs/common";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { branches, refunds, salePayments, sales, shiftCashMovements, shifts, users, type Tx } from "@kyapta/db";
+import { branches, customerLedger, refunds, salePayments, sales, shiftCashMovements, shifts, users, type Tx } from "@kyapta/db";
 import { TenantDb } from "../tenancy/tenant-db.service.js";
 import { AuditService } from "../tenancy/audit.service.js";
 import type { RequestContext } from "../common/context.js";
@@ -31,7 +31,7 @@ export interface ShiftReport {
   openingFloatCents: number;
   sales: {
     count: number; voided: number; totalCents: number; taxCents: number; discountCents: number;
-    byMethod: { CASH: number; MPESA: number; CARD: number };
+    byMethod: { CASH: number; MPESA: number; CARD: number; ACCOUNT: number };
   };
   movements: { kind: MovementKind; amountCents: number; reason: string; user: string | null; createdAt: string }[];
   payInsCents: number;
@@ -40,6 +40,9 @@ export interface ShiftReport {
   /** cash refunds paid out of this drawer (Feature 7) */
   refundsCount: number;
   refundsCents: number;
+  /** cash customers paid off their accounts into this drawer (Feature 11) */
+  accountPaymentsCount: number;
+  accountPaymentsCents: number;
   expectedCashCents: number;
   countedCashCents: number | null;
   varianceCents: number | null;
@@ -159,8 +162,6 @@ export class ShiftsService {
   get(ctx: RequestContext, id: string) {
     return this.tdb.run(ctx, async (tx) => this.view(ctx, await this.report(tx, id)));
   }
-
-  
   async requireOpenShift(tx: Tx, ctx: RequestContext, branchId: string): Promise<string> {
     const [s] = await tx.select({ id: shifts.id, branchId: shifts.branchId }).from(shifts)
       .where(and(eq(shifts.cashierId, ctx.userId), eq(shifts.status, "OPEN"))).for("share");
@@ -176,7 +177,7 @@ export class ShiftsService {
     return (await this.report(tx, shiftId)).expectedCashCents;
   }
 
-  //  helpers
+  // helpers
 
   private async lockOpen(tx: Tx, ctx: RequestContext, id: string) {
     const [s] = await tx.select({ id: shifts.id, status: shifts.status, cashierId: shifts.cashierId })
@@ -195,7 +196,7 @@ export class ShiftsService {
     if (!this.mayAccess(ctx, r.cashierId)) throw new NotFoundException("Shift not found");
     const blind = r.status === "OPEN" && !ctx.permissions.has("reports.view");
     if (!blind) return { ...r, blind: false };
-    const { expectedCashCents: _e, payInsCents: _i, payOutsCents: _o, dropsCents: _d, refundsCents: _r, ...rest } = r;
+    const { expectedCashCents: _e, payInsCents: _i, payOutsCents: _o, dropsCents: _d, refundsCents: _r, accountPaymentsCents: _a, ...rest } = r;
     return { ...rest, sales: { count: r.sales.count, voided: r.sales.voided }, blind: true };
   }
 
@@ -224,7 +225,7 @@ export class ShiftsService {
     const paid = await tx.select({
       method: salePayments.method, cents: sql<number>`sum(${salePayments.amountCents})`.mapWith(Number),
     }).from(salePayments).innerJoin(sales, eq(sales.id, salePayments.saleId)).where(done).groupBy(salePayments.method);
-    const byMethod = { CASH: 0, MPESA: 0, CARD: 0 };
+    const byMethod = { CASH: 0, MPESA: 0, CARD: 0, ACCOUNT: 0 };
     for (const p of paid) byMethod[p.method as keyof typeof byMethod] = p.cents;
     byMethod.CASH -= agg!.changeCents; // cash that stayed in the drawer
 
@@ -240,7 +241,11 @@ export class ShiftsService {
     const [cashRefunds] = await tx.select({
       count: sql<number>`count(*)`.mapWith(Number),
       cents: sql<number>`coalesce(sum(${refunds.amountCents}), 0)`.mapWith(Number),
-    }).from(refunds).where(eq(refunds.shiftId, id));
+    }).from(refunds).where(and(eq(refunds.shiftId, id), eq(refunds.method, "CASH")));
+    const [debts] = await tx.select({
+      count: sql<number>`count(*)`.mapWith(Number),
+      cents: sql<number>`coalesce(-sum(${customerLedger.amountCents}), 0)`.mapWith(Number),
+    }).from(customerLedger).where(and(eq(customerLedger.shiftId, id), eq(customerLedger.kind, "PAYMENT"), eq(customerLedger.method, "CASH")));
 
     return {
       id: s.id, branchId: s.branchId, branchName: s.branchName, cashierId: s.cashierId, cashier: s.cashier,
@@ -250,7 +255,8 @@ export class ShiftsService {
       movements: moves.map((m) => ({ ...m, kind: m.kind as MovementKind, createdAt: m.createdAt.toISOString() })),
       payInsCents: payIns, payOutsCents: payOuts, dropsCents: drops,
       refundsCount: cashRefunds!.count, refundsCents: cashRefunds!.cents,
-      expectedCashCents: s.openingFloatCents + byMethod.CASH + payIns - payOuts - drops - cashRefunds!.cents,
+      accountPaymentsCount: debts!.count, accountPaymentsCents: debts!.cents,
+      expectedCashCents: s.openingFloatCents + byMethod.CASH + debts!.cents + payIns - payOuts - drops - cashRefunds!.cents,
       countedCashCents: null, varianceCents: null, denominations: null, closeNote: null,
     };
   }
