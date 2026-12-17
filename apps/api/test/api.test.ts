@@ -218,7 +218,7 @@ describe("POS cashier switching with PIN", () => {
     expect(good.status).toBe(200);
     const me = await call("GET", "/auth/me", { token: good.body.token });
     expect(me.body.user.fullName).toBe("Wanjiku");
-    expect(me.body.permissions).toEqual(["catalog.view", "sales.discount_small", "sales.sell"]);
+    expect(me.body.permissions).toEqual(["catalog.view", "customers.manage", "customers.view", "sales.credit", "sales.discount_small", "sales.sell"]);
     expect(me.body.sessionKind).toBe("POS");
   });
 
