@@ -6,14 +6,6 @@ import { createTestDatabase, type TestDatabase } from "@kyapta/db/testing";
 import { createApp } from "../src/bootstrap.js";
 import { loadConfig } from "../src/config.js";
 
-/*
- * One trading day, worked out by hand (VAT-registered, prices include VAT):
- *   S1 today     2 sugar (230, cost 200, VAT) + 1 bread (65, cost 50, zero-rated) = 525.00, cash 600 → change 75
- *   S2 yesterday 1 maize flour (150, cost 120, exempt), M-Pesa
- *   S3 today     1 chewing gum (10, no buying price, VAT), card
- *   S4 today     1 bread, voided
- *   refunds today: 1 sugar back to stock (M-Pesa 230), 1 bread damaged (card 65)
- */
 
 let db: TestDatabase;
 let app: INestApplication;
@@ -148,7 +140,7 @@ describe("today's figures", () => {
   });
 
   it("money by payment method, after change and refunds, adds up to net takings", () => {
-    expect(r.body.byMethod).toEqual({ CASH: 52_500, MPESA: -23_000, CARD: 1_000 - 6_500 });
+    expect(r.body.byMethod).toEqual({ CASH: 52_500, MPESA: -23_000, CARD: 1_000 - 6_500, ACCOUNT: 0 });
   });
 
   it("best sellers, net of what came back", () => {
