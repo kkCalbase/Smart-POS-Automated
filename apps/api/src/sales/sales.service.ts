@@ -3,14 +3,15 @@ import {
 } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { cashRound, priceCart, type TaxCategory } from "@kyapta/money";
-import { branches, products, refunds, saleLines, salePayments, sales, shifts, tenants, users, type Tx } from "@kyapta/db";
+import { branches, customerLedger, customers, products, refunds, saleLines, salePayments, sales, shifts, tenants, users, type Tx } from "@kyapta/db";
 import { TenantDb } from "../tenancy/tenant-db.service.js";
 import { AuditService } from "../tenancy/audit.service.js";
 import { NumberingService } from "../tenancy/numbering.service.js";
 import { StockService } from "../stock/stock.service.js";
 import { ShiftsService } from "../shifts/shifts.service.js";
 import type { RequestContext } from "../common/context.js";
-import { claimPromptPayment, refuseCodeFromPrompt } from "../mpesa/claims.js";
+import { claimPromptPayment, refuseCodeUsedElsewhere } from "../mpesa/claims.js";
+import { checkCredit, lockCustomer, postToAccount } from "../customers/ledger.js";
 
 /** Kenya's standard VAT rate in basis points (16%). */
 export const STANDARD_VAT_BP = 1600;
@@ -20,13 +21,15 @@ const WHOLE_UNITS = new Set(["PCS", "PACK", "BOX", "DOZEN"]);
 /** Kenyan businesses keep their books in East Africa Time. */
 const TIME_ZONE = "Africa/Nairobi";
 
-export type PaymentMethod = "CASH" | "MPESA" | "CARD";
+export type PaymentMethod = "CASH" | "MPESA" | "CARD" | "ACCOUNT";
 
 export interface SaleInput {
   branchId: string;
   lines: { productId: string; qtyMilli: number }[];
   cartDiscountCents: number;
   payments: { method: PaymentMethod; amountCents: number; reference: string | null; mpesaRequestId?: string | null }[];
+  /** who the sale is for; required when part of it goes on account (Feature 11) */
+  customerId?: string | null;
   /** what the till showed; if the server's total differs, prices changed and the cashier must look again */
   expectedTotalCents: number;
 }
@@ -134,9 +137,22 @@ export class SalesService {
       if (p.method === "MPESA" && p.mpesaRequestId) {
         reference = await claimPromptPayment(tx, { requestId: p.mpesaRequestId, branchId: branch.id, amountCents: p.amountCents });
       } else if (p.method === "MPESA" && reference) {
-        await refuseCodeFromPrompt(tx, reference);
+        await refuseCodeUsedElsewhere(tx, reference, "sale");
       }
-      payments.push({ ...p, reference, mpesaRequestId: p.method === "MPESA" ? p.mpesaRequestId ?? null : null });
+      payments.push({
+        ...p, reference: p.method === "ACCOUNT" ? null : reference,
+        mpesaRequestId: p.method === "MPESA" ? p.mpesaRequestId ?? null : null,
+      });
+    }
+
+    // a customer on the sale: any open account; the part on account must fit their credit limit
+    const customerId = input.customerId ?? null;
+    const onAccount = payments.find((p) => p.method === "ACCOUNT")?.amountCents ?? 0;
+    if (customerId) {
+      const c = onAccount > 0 ? await checkCredit(tx, ctx, customerId, onAccount) : await lockCustomer(tx, customerId);
+      if (!c.isActive && onAccount === 0) {
+        throw new BadRequestException({ message: `${c.name}'s account is closed`, issues: [{ path: "customerId", message: "Closed" }] });
+      }
     }
 
     // 4. save it, numbered, and take the stock off
@@ -146,7 +162,7 @@ export class SalesService {
       pricesIncludeTax: settings!.pricesIncludeTax, vatRegistered: settings!.vatRegistered,
       grossCents: cart.gross, discountCents: cart.discount, netCents: cart.net, taxCents: cart.tax,
       totalCents: cart.total, roundingCents: rounding, amountDueCents: amountDue,
-      paidCents: paid, changeCents: paid - amountDue,
+      paidCents: paid, changeCents: paid - amountDue, customerId,
     }).returning({ id: sales.id });
 
     await tx.insert(saleLines).values(items.map((it, i) => {
@@ -164,6 +180,9 @@ export class SalesService {
       tenantId: ctx.tenantId, saleId: sale!.id, method: p.method, amountCents: p.amountCents,
       reference: p.reference, mpesaRequestId: p.mpesaRequestId,
     }))));
+    if (customerId && onAccount > 0) {
+      await postToAccount(tx, ctx, { customerId, branchId: branch.id, kind: "SALE", amountCents: onAccount, saleId: sale!.id });
+    }
     for (const it of items) {
       await this.stock.move(tx, ctx, {
         branchId: branch.id, productId: it.product.id, kind: "SALE", change: -it.qtyMilli, saleId: sale!.id,
@@ -212,7 +231,7 @@ export class SalesService {
         .where(and(onDay, eq(sales.status, "COMPLETED"))).groupBy(salePayments.method);
       const [change] = await tx.select({ cents: sql<number>`coalesce(sum(${sales.changeCents}), 0)`.mapWith(Number) })
         .from(sales).where(and(onDay, eq(sales.status, "COMPLETED")));
-      const methods = { CASH: 0, MPESA: 0, CARD: 0 } as Record<PaymentMethod, number>;
+      const methods = { CASH: 0, MPESA: 0, CARD: 0, ACCOUNT: 0 } as Record<PaymentMethod, number>;
       for (const m of byMethod) methods[m.method as PaymentMethod] = m.amountCents;
       methods.CASH -= change!.cents;
 
@@ -272,6 +291,15 @@ export class SalesService {
 
     await tx.update(sales).set({ status: "VOIDED", voidedAt: new Date(), voidedBy: ctx.userId, voidReason: reason })
       .where(eq(sales.id, id));
+    // a sale on account comes off the customer's account
+    const [charged] = await tx.select({ customerId: customerLedger.customerId, amountCents: customerLedger.amountCents })
+      .from(customerLedger).where(and(eq(customerLedger.saleId, id), eq(customerLedger.kind, "SALE")));
+    if (charged) {
+      await postToAccount(tx, ctx, {
+        customerId: charged.customerId, branchId: sale.branchId, kind: "VOID", amountCents: -charged.amountCents,
+        saleId: id, note: `Void of ${sale.number}`,
+      });
+    }
     const lines = await tx.select({ productId: saleLines.productId, qtyMilli: saleLines.qtyMilli })
       .from(saleLines).where(eq(saleLines.saleId, id));
     for (const l of lines) {
@@ -310,9 +338,11 @@ export class SalesService {
       netCents: sales.netCents, taxCents: sales.taxCents, totalCents: sales.totalCents,
       roundingCents: sales.roundingCents, amountDueCents: sales.amountDueCents, paidCents: sales.paidCents,
       changeCents: sales.changeCents, voidedAt: sales.voidedAt, voidReason: sales.voidReason, createdAt: sales.createdAt,
+      customerId: sales.customerId, customerName: customers.name,
     }).from(sales)
       .innerJoin(branches, eq(branches.id, sales.branchId))
       .leftJoin(cashier, eq(cashier.id, sales.cashierId))
+      .leftJoin(customers, eq(customers.id, sales.customerId))
       .where(eq(sales.id, id));
     if (!s) throw new NotFoundException("Sale not found");
     const lines = await tx.select({
@@ -329,8 +359,15 @@ export class SalesService {
       method: salePayments.method, amountCents: salePayments.amountCents,
       reference: sql<string | null>`coalesce(sale_payments.reference, (select m.receipt_number from mpesa_requests m where m.id = sale_payments.mpesa_request_id))`,
     }).from(salePayments).where(eq(salePayments.saleId, id));
+    // the receipt shows what the customer owed right after this sale went on their account
+    const [charged] = s.customerId
+      ? await tx.select({ balanceAfter: customerLedger.balanceAfter }).from(customerLedger)
+        .where(and(eq(customerLedger.saleId, id), eq(customerLedger.kind, "SALE")))
+      : [];
+    const { customerId, customerName, ...rest } = s;
     return {
-      ...s,
+      ...rest,
+      customer: customerId ? { id: customerId, name: customerName!, balanceAfterCents: charged?.balanceAfter ?? null } : null,
       createdAt: s.createdAt.toISOString(),
       voidedAt: s.voidedAt?.toISOString() ?? null,
       lines,

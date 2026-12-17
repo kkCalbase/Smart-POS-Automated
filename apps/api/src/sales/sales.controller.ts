@@ -9,7 +9,8 @@ import { SalesService } from "./sales.service.js";
 const cents = z.number().int().min(0).max(100_000_000_000);
 
 const Payment = z.object({
-  method: z.enum(["CASH", "MPESA", "CARD"]),
+  /** ACCOUNT: the customer pays this part later (Feature 11) */
+  method: z.enum(["CASH", "MPESA", "CARD", "ACCOUNT"]),
   amountCents: cents.min(1, "Enter the amount paid"),
   reference: z.string().trim().toUpperCase().max(40).transform((v) => (v === "" ? null : v)).nullable().default(null),
   /** paid by a prompt on the customer's phone (Feature 10) instead of a typed-in code */
@@ -31,7 +32,13 @@ const CreateSale = z.object({
   cartDiscountCents: cents.default(0),
   payments: z.array(Payment).min(1, "Add a payment").max(5),
   expectedTotalCents: cents,
-}).strict();
+  /** who the sale is for; needed when part of it goes on account */
+  customerId: z.string().uuid().nullable().default(null),
+}).strict().refine((s) => s.customerId !== null || s.payments.every((p) => p.method !== "ACCOUNT"), {
+  path: ["customerId"], message: "Choose the customer who will pay later",
+}).refine((s) => s.payments.filter((p) => p.method === "ACCOUNT").length <= 1, {
+  path: ["payments"], message: "Put the amount on account once",
+});
 
 const ListQuery = z.object({
   branchId: z.string().uuid("Choose a branch"),
