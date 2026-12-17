@@ -24,6 +24,11 @@ export interface LedgerEntry {
 /** KES 3,550.00 */
 export const kes = (c: number) => `KES ${(c / 100).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/**
+ * Locks a customer for a change to what they owe. Everything that touches an account
+ * takes this lock first, so two tills can never both spend the same credit, and the
+ * balance on the customer always equals the sum of their ledger.
+ */
 export async function lockCustomer(tx: Tx, customerId: string) {
   const [c] = await tx.select().from(customers).where(eq(customers.id, customerId)).for("update");
   if (!c) throw new NotFoundException("Customer not found");

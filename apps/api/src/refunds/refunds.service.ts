@@ -7,6 +7,7 @@ import { AuditService } from "../tenancy/audit.service.js";
 import { NumberingService } from "../tenancy/numbering.service.js";
 import { StockService } from "../stock/stock.service.js";
 import { ShiftsService } from "../shifts/shifts.service.js";
+import { kes, lockCustomer, postToAccount } from "../customers/ledger.js";
 import type { RequestContext } from "../common/context.js";
 
 const WHOLE_UNITS = new Set(["PCS", "PACK", "BOX", "DOZEN"]);
@@ -16,11 +17,13 @@ export interface RefundInput {
   branchId: string;
   lines: { saleLineId: string; qtyMilli: number }[];
   restock: boolean;
-  method: "CASH" | "MPESA" | "CARD";
+  /** ACCOUNT: taken off what the customer owes (Feature 11) */
+  method: "CASH" | "MPESA" | "CARD" | "ACCOUNT";
   reference: string | null;
   shiftId: string | null;
   reason: string;
 }
+
 
 @Injectable()
 export class RefundsService {
@@ -34,7 +37,7 @@ export class RefundsService {
 
   /** Runs inside the idempotency transaction, so a double-click never pays out twice. */
   async create(tx: Tx, ctx: RequestContext, input: RefundInput) {
-    const [sale] = await tx.select({ id: sales.id, number: sales.number, status: sales.status })
+    const [sale] = await tx.select({ id: sales.id, number: sales.number, status: sales.status, customerId: sales.customerId })
       .from(sales).where(eq(sales.id, input.saleId)).for("update");
     if (!sale) throw new NotFoundException("Sale not found");
     if (sale.status !== "COMPLETED") throw new ConflictException(`${sale.number} was voided, so there is nothing to refund`);
@@ -78,6 +81,17 @@ export class RefundsService {
     if (input.method === "CASH") {
       ({ amount, rounding } = await this.cashFromDrawer(tx, input.shiftId, branch.id, total));
     }
+    if (input.method === "ACCOUNT") {
+      // only what the customer still owes can come off; the rest goes back another way
+      const refuse = (message: string) => new BadRequestException({ message, issues: [{ path: "method", message }] });
+      if (!sale.customerId) throw refuse("This sale has no customer, so there is no account to put the refund on");
+      const c = await lockCustomer(tx, sale.customerId);
+      if (total > c.balanceCents) {
+        throw refuse(c.balanceCents <= 0
+          ? `${c.name} owes nothing now: refund in cash, M-Pesa or card`
+          : `${c.name} owes only ${kes(c.balanceCents)}: refund in cash, M-Pesa or card`);
+      }
+    }
 
     const number = await this.numbering.next(tx, branch.code, "CREDIT_NOTE");
     const [refund] = await tx.insert(refunds).values({
@@ -86,6 +100,12 @@ export class RefundsService {
       reason: input.reason, restock: input.restock, method: input.method, reference: input.reference,
       netCents: total - tax, taxCents: tax, totalCents: total, roundingCents: rounding, amountCents: amount,
     }).returning({ id: refunds.id });
+    if (input.method === "ACCOUNT") {
+      await postToAccount(tx, ctx, {
+        customerId: sale.customerId!, branchId: branch.id, kind: "REFUND", amountCents: -amount, refundId: refund!.id,
+        note: `Refund ${number} of ${sale.number}`,
+      });
+    }
     await tx.insert(refundLines).values(lines.map((l) => ({
       tenantId: ctx.tenantId, refundId: refund!.id, saleLineId: l.sold.id, productId: l.sold.productId,
       qtyMilli: l.qtyMilli, netCents: l.netCents, taxCents: l.taxCents, totalCents: l.totalCents,
@@ -121,7 +141,7 @@ export class RefundsService {
     }).from(saleLines).where(eq(saleLines.saleId, saleId)).orderBy(asc(saleLines.lineNo));
   }
 
-  //  helpers
+  // ------------------------------------------------------------------ helpers
 
   /** A cash refund comes out of an open drawer at this branch, and cannot take more than it holds. */
   private async cashFromDrawer(tx: Tx, shiftId: string | null, branchId: string, total: number) {
