@@ -54,18 +54,7 @@ const RECHECK_MINUTES = 15;
 /** "Paid, not on a sale yet" looks back this far. */
 const UNCLAIMED_HOURS = 24;
 
-/**
- * M-Pesa payment prompts (STK push), Feature 10.
- *
- *  - each business connects its own till or paybill; the Daraja keys are sealed with
- *    DATA_ENCRYPTION_KEY before they reach the database and are never sent back out
- *  - a prompt is recorded first and sent second, outside the database transaction, and
- *    a one-time claim on sent_at means a retried or doubled request never sends twice
- *  - Safaricom's callback (when the API has a public address) and the till's checks
- *    (always) both settle a prompt; whichever is first wins, the callback adds the code
- *  - a paid prompt that never made it onto a sale stays listed for the branch, so the
- *    money is never lost when a browser closes at the wrong moment
- */
+
 @Injectable()
 export class MpesaService {
   private readonly log = new Logger("Mpesa");
@@ -212,6 +201,7 @@ export class MpesaService {
         .leftJoin(salePayments, eq(salePayments.mpesaRequestId, mpesaRequests.id))
         .where(and(
           eq(mpesaRequests.branchId, branchId), eq(mpesaRequests.status, "PAID"), isNull(salePayments.id),
+          sql`not exists (select 1 from customer_ledger l where l.mpesa_request_id = mpesa_requests.id)`,
           gt(mpesaRequests.createdAt, sql`now() - make_interval(hours => ${UNCLAIMED_HOURS})`),
         ))
         .orderBy(desc(mpesaRequests.createdAt));
@@ -330,7 +320,8 @@ export class MpesaService {
     return this.tdb.run(ctx, async (tx) => {
       const [x] = await tx.select({
         r: mpesaRequests,
-        used: sql<boolean>`exists (select 1 from sale_payments p where p.mpesa_request_id = mpesa_requests.id)`,
+        used: sql<boolean>`(exists (select 1 from sale_payments p where p.mpesa_request_id = mpesa_requests.id)
+          or exists (select 1 from customer_ledger l where l.mpesa_request_id = mpesa_requests.id))`,
       }).from(mpesaRequests).where(eq(mpesaRequests.id, id));
       if (!x) throw new NotFoundException("M-Pesa request not found");
       return present(x.r, x.used);

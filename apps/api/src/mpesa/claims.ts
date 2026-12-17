@@ -1,13 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { and, eq, sql } from "drizzle-orm";
-import { mpesaRequests, salePayments, type Tx } from "@kyapta/db";
+import { customerLedger, mpesaRequests, salePayments, sales, type Tx } from "@kyapta/db";
 
-/**
- * Used by the till when a sale is paid by an M-Pesa prompt. Locks the request so two
- * sales can never take the same payment (the unique index on sale_payments is the
- * final guard), and checks it was paid, at this branch, for exactly this amount.
- * Returns the M-Pesa code if Safaricom has sent it yet.
- */
 export async function claimPromptPayment(
   tx: Tx,
   p: { requestId: string; branchId: string; amountCents: number },
@@ -25,17 +19,15 @@ export async function claimPromptPayment(
   }
   const [used] = await tx.select({ id: salePayments.id }).from(salePayments).where(eq(salePayments.mpesaRequestId, r.id));
   if (used) throw new ConflictException("This M-Pesa payment is already on another sale");
+  const [paidDebt] = await tx.select({ id: customerLedger.id }).from(customerLedger).where(eq(customerLedger.mpesaRequestId, r.id));
+  if (paidDebt) throw new ConflictException("This M-Pesa payment has already been used to pay a customer's account");
   return r.receiptNumber;
 }
-
-/**
- * A code typed in by hand must not be one that already came in through a prompt:
- * that money is either on a sale already, or waiting in "Paid, not on a sale yet".
- */
 export async function refuseCodeFromPrompt(tx: Tx, reference: string): Promise<void> {
   const [r] = await tx.select({
     id: mpesaRequests.id,
-    used: sql<boolean>`exists (select 1 from sale_payments p where p.mpesa_request_id = mpesa_requests.id)`,
+    used: sql<boolean>`(exists (select 1 from sale_payments p where p.mpesa_request_id = mpesa_requests.id)
+      or exists (select 1 from customer_ledger l where l.mpesa_request_id = mpesa_requests.id))`,
   }).from(mpesaRequests).where(and(eq(mpesaRequests.receiptNumber, reference)));
   if (!r) return;
   throw new ConflictException({
@@ -44,4 +36,27 @@ export async function refuseCodeFromPrompt(tx: Tx, reference: string): Promise<v
       : "This M-Pesa code came in from a payment prompt. Pick it under \"Paid by M-Pesa, not on a sale yet\" instead.",
     issues: [{ path: "payments", message: "Check the M-Pesa code on the customer's message" }],
   });
+}
+
+/**
+ * One M-Pesa code pays for one thing. Each table refuses a code twice by itself; this
+ * stops the same code paying for a sale and for a customer's account as well.
+ */
+export async function refuseCodeUsedElsewhere(tx: Tx, reference: string, usingFor: "sale" | "account") {
+  const conflict = (message: string) => new ConflictException({
+    message, issues: [{ path: usingFor === "sale" ? "payments" : "reference", message: "Check the M-Pesa code on the customer's message" }],
+  });
+  if (usingFor === "sale") {
+    const [l] = await tx.select({ number: customerLedger.number }).from(customerLedger)
+      .where(and(eq(customerLedger.method, "MPESA"), eq(customerLedger.reference, reference)));
+    if (l) throw conflict(`This M-Pesa code was already used for customer payment ${l.number}`);
+  } else {
+    const [p] = await tx.select({ number: sales.number }).from(salePayments).innerJoin(sales, eq(sales.id, salePayments.saleId))
+      .where(and(eq(salePayments.method, "MPESA"), eq(salePayments.reference, reference)));
+    if (p) throw conflict(`This M-Pesa code was already used on sale ${p.number}`);
+    const [l] = await tx.select({ number: customerLedger.number }).from(customerLedger)
+      .where(and(eq(customerLedger.method, "MPESA"), eq(customerLedger.reference, reference)));
+    if (l) throw conflict(`This M-Pesa code was already used for customer payment ${l.number}`);
+  }
+  await refuseCodeFromPrompt(tx, reference);
 }
