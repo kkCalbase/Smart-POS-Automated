@@ -6,10 +6,6 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Calls the Kyapta API with the httpOnly session cookie. Writes pass an
- * idempotency key so a double-click or a retry never creates something twice.
- */
 export async function api<T>(path: string, init: RequestInit & { idempotencyKey?: string } = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set("content-type", "application/json");
@@ -179,7 +175,8 @@ export interface StockMovement {
   createdAt: string;
 }
 
-export type PaymentMethod = "CASH" | "MPESA" | "CARD";
+/** ACCOUNT: the customer pays later (Feature 11) */
+export type PaymentMethod = "CASH" | "MPESA" | "CARD" | "ACCOUNT";
 
 export interface Sale {
   id: string;
@@ -209,6 +206,8 @@ export interface Sale {
     refundedQtyMilli: number;
   }[];
   payments: { method: PaymentMethod; amountCents: number; reference: string | null }[];
+  /** who the sale was for; balanceAfterCents is what they owed right after it went on account */
+  customer?: { id: string; name: string; balanceAfterCents: number | null } | null;
   refunds: { id: string; number: string; method: PaymentMethod; amountCents: number; createdAt: string }[];
 }
 
@@ -257,6 +256,9 @@ export interface Shift {
   /** cash refunds out of this drawer (absent on reports closed before refunds existed) */
   refundsCount?: number;
   refundsCents?: number;
+  /** cash customers paid off their accounts into this drawer (missing on cash-ups before Feature 11) */
+  accountPaymentsCount?: number;
+  accountPaymentsCents?: number;
   expectedCashCents?: number;
   countedCashCents: number | null;
   varianceCents: number | null;
@@ -326,6 +328,7 @@ export interface ReportSummary {
   };
   daily: { date: string; salesCount: number; takingsCents: number; refundsCents: number; netCents: number }[];
   byMethod: Record<PaymentMethod, number>;
+  accounts: { soldOnAccountCents: number; paidBackCents: number; paymentsCount: number; owedNowCents: number; customersOwing: number };
   topProducts: { productId: string; name: string; unit: Unit; qtyMilli: number; salesCents: number; salesExVatCents: number; profitCents?: number | null }[];
   cashiers: {
     userId: string; name: string; salesCount: number; takingsCents: number; averageSaleCents: number;
@@ -375,4 +378,74 @@ export interface MpesaRequest {
   used: boolean;
   createdAt: string;
   paidAt: string | null;
+}
+
+/** A customer as lists show them (Feature 11). Balances: + they owe, − they are in credit. */
+export interface Customer {
+  id: string;
+  name: string;
+  /** 2547XXXXXXXX */
+  phone: string | null;
+  kraPin: string | null;
+  creditLimitCents: number;
+  balanceCents: number;
+  /** what they can still take on account */
+  availableCents: number;
+  isActive: boolean;
+  /** what is owed, by how old it is (payments clear the oldest first) */
+  aging: { d0_30: number; d31_60: number; d61_90: number; d90Plus: number };
+  oldestUnpaidAt: string | null;
+  lastActivityAt: string | null;
+}
+
+export interface CustomerList {
+  customers: Customer[];
+  totals: { owedCents: number; customersOwing: number; over60Cents: number };
+}
+
+export interface LedgerEntry {
+  id: string;
+  kind: "SALE" | "VOID" | "PAYMENT" | "REFUND" | "ADJUSTMENT";
+  amountCents: number;
+  balanceAfterCents: number;
+  number: string | null;
+  method: "CASH" | "MPESA" | "CARD" | null;
+  reference: string | null;
+  note: string | null;
+  saleId: string | null;
+  saleNumber: string | null;
+  refundNumber: string | null;
+  branch: string;
+  by: string | null;
+  createdAt: string;
+}
+
+export interface CustomerDetail extends Customer {
+  notes: string | null;
+  createdAt: string;
+  /** oldest first, with the balance after each line */
+  statement: LedgerEntry[];
+}
+
+/** A payment off an account, laid out for its receipt. */
+export interface CustomerPayment {
+  id: string;
+  number: string;
+  method: "CASH" | "MPESA" | "CARD";
+  reference: string | null;
+  amountCents: number;
+  balanceAfterCents: number;
+  customerId: string;
+  customerName: string;
+  branchName: string;
+  receivedBy: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+/** 254712345678 -> "0712 345 678" */
+export function displayPhone(phone: string | null): string {
+  if (!phone) return "";
+  const local = `0${phone.slice(3)}`;
+  return `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
 }
