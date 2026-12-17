@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { cashRound, formatMoney, parseMoney, priceCart, type CartResult, type TaxCategory } from "@kyapta/money";
-import { api, ApiError, type Branch, type BusinessSettings, type MpesaRequest, type PaymentMethod, type Product, type Sale, type Shift } from "@/lib/api";
+import { api, ApiError, type Branch, type BusinessSettings, type Customer, type MpesaRequest, type PaymentMethod, type Product, type Sale, type Shift } from "@/lib/api";
 import { isWholeUnit, parseQtyInput, unitShort } from "@/lib/quantity";
 import { useMe } from "@/components/app-shell";
 import { ProductPicker } from "@/components/receive-goods";
 import { SaleReceipt } from "@/components/sale-receipt";
 import { OpenShiftForm } from "@/components/shift-forms";
 import { MpesaPrompt } from "@/components/mpesa-prompt";
+import { CustomerPicker } from "@/components/customer-picker";
 
 /** Kenya's standard VAT rate; the server applies the same rate and checks the total. */
 const VAT_BP = 1600;
@@ -38,6 +39,9 @@ export default function TillPage() {
   const [mpesaAmount, setMpesaAmount] = useState("");
   const [cardRef, setCardRef] = useState("");
   const [cardAmount, setCardAmount] = useState("");
+  // who the sale is for (Feature 11): optional, but needed to put any of it on account
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [accountAmount, setAccountAmount] = useState("");
   // M-Pesa prompts (Feature 10): offered once a manager has connected M-Pesa in Settings
   const [promptReady, setPromptReady] = useState(false);
   const [mpesaHow, setMpesaHow] = useState<"PROMPT" | "CODE">("PROMPT");
@@ -101,6 +105,8 @@ export default function TillPage() {
     : mode === "MPESA" ? total - (total % 100)
     : total;
   const byPrompt = mode === "MPESA" && promptReady && mpesaHow === "PROMPT";
+  // selling on account needs a customer with an open account and permission to give credit
+  const canCredit = Boolean(customer?.isActive && customer.creditLimitCents > 0) && can("sales.credit");
 
   // ----------------------------------------------------------- payments
   const payments: Payment[] = [];
@@ -116,22 +122,31 @@ export default function TillPage() {
     if (!/^[A-Z0-9]{10}$/i.test(mpesaCode.trim())) paymentProblem = "Enter the 10-character M-Pesa code";
   } else if (mode === "CARD") {
     payments.push({ method: "CARD", amountCents: due, reference: cardRef.trim() || null });
+  } else if (mode === "ACCOUNT") {
+    payments.push({ method: "ACCOUNT", amountCents: due, reference: null });
+    if (!customer) paymentProblem = "Choose the customer who will pay later";
+    else if (due > customer.availableCents) paymentProblem = creditProblem(customer);
   } else {
     const m = mpesaAmount.trim() ? safeMoney(mpesaAmount) : 0;
     const c = cardAmount.trim() ? safeMoney(cardAmount) : 0;
-    if (m === null || c === null) paymentProblem = "Check the amounts";
+    const a = canCredit && accountAmount.trim() ? safeMoney(accountAmount) : 0;
+    if (m === null || c === null || a === null) paymentProblem = "Check the amounts";
     else {
+      if (a > 0) {
+        payments.push({ method: "ACCOUNT", amountCents: a, reference: null });
+        if (a > customer!.availableCents) paymentProblem = creditProblem(customer!);
+      }
       if (m % 100 !== 0) paymentProblem = "M-Pesa takes whole shillings only";
       if (m > 0) {
         payments.push({ method: "MPESA", amountCents: m, reference: mpesaCode.trim().toUpperCase() });
         if (!/^[A-Z0-9]{10}$/i.test(mpesaCode.trim())) paymentProblem = "Enter the 10-character M-Pesa code";
       }
       if (c > 0) payments.push({ method: "CARD", amountCents: c, reference: cardRef.trim() || null });
-      const rest = due - m - c;
+      const rest = due - m - c - a;
       const cash = tendered.trim() ? safeMoney(tendered) : Math.max(rest, 0);
       if (cash === null) paymentProblem = "Enter the cash received";
       else if (cash > 0) payments.push({ method: "CASH", amountCents: cash, reference: null });
-      if (m + c > due) paymentProblem = "M-Pesa and card cannot be more than the amount due";
+      if (m + c + a > due) paymentProblem = canCredit ? "M-Pesa, card and account cannot be more than the amount due" : "M-Pesa and card cannot be more than the amount due";
     }
   }
   const paid = payments.reduce((s, p) => s + p.amountCents, 0);
@@ -158,6 +173,7 @@ export default function TillPage() {
 
   function reset() {
     setCart([]); setDiscount(""); setMode("CASH"); setTendered(""); setMpesaCode(""); setMpesaAmount("");
+    setCustomer(null); setAccountAmount("");
     setCardRef(""); setCardAmount(""); setError(null); setDone(null); setKey(crypto.randomUUID()); setMpesaHow("PROMPT");
   }
 
@@ -170,6 +186,7 @@ export default function TillPage() {
         method: "POST", idempotencyKey: key,
         body: JSON.stringify({
           branchId, cartDiscountCents: discountCents ?? 0, expectedTotalCents: priced.total, payments: paidBy ?? payments,
+          customerId: customer?.id ?? null,
           lines: cart.map((l, i) => ({ productId: l.product.id, qtyMilli: quantities[i] })),
         }),
       });
@@ -264,13 +281,24 @@ export default function TillPage() {
           </label>
         )}
 
+        <CustomerPicker customer={customer} disabled={promptWaiting || busy}
+          canAdd={can("customers.manage")} canGiveCredit={can("customers.credit")}
+          onChange={(c) => { setCustomer(c); if (!c && mode === "ACCOUNT") setMode("CASH"); setAccountAmount(""); }} />
+
         <div className="segmented pay-modes">
-          {(["CASH", "MPESA", "CARD", "SPLIT"] as Mode[]).map((m) => (
-            <button key={m} type="button" className={mode === m ? "on" : ""} disabled={promptWaiting} onClick={() => { setMode(m); setTendered(""); }}>
-              {m === "CASH" ? "Cash" : m === "MPESA" ? "M-Pesa" : m === "CARD" ? "Card" : "Split"}
+          {(["CASH", "MPESA", "CARD", ...(canCredit ? ["ACCOUNT"] : []), "SPLIT"] as Mode[]).map((m) => (
+            <button key={m} type="button" className={mode === m ? "on" : ""} disabled={promptWaiting} onClick={() => { setMode(m); setTendered(""); }}
+              title={m === "ACCOUNT" ? "On account: the customer pays later" : undefined}>
+              {m === "CASH" ? "Cash" : m === "MPESA" ? "M-Pesa" : m === "CARD" ? "Card" : m === "ACCOUNT" ? "Credit" : "Split"}
             </button>
           ))}
         </div>
+        {mode === "ACCOUNT" && customer && (
+          <p className="muted small" style={{ margin: 0 }}>
+            {customer.name} pays later. They will owe {formatMoney(customer.balanceCents + due)} after this sale;
+            the receipt has a line for their signature.
+          </p>
+        )}
 
         {mode === "MPESA" && promptReady && (
           <div className="segmented mpesa-how">
@@ -290,6 +318,10 @@ export default function TillPage() {
               <input value={mpesaCode} onChange={(e) => setMpesaCode(e.target.value.toUpperCase())} maxLength={10} placeholder="SLK4H7Q2XP" autoComplete="off" />
             </label>
           </div>
+        )}
+        {mode === "SPLIT" && canCredit && (
+          <label>On account (pays later)<input value={accountAmount} onChange={(e) => setAccountAmount(e.target.value)} inputMode="decimal"
+            placeholder={`up to ${(Math.min(customer!.availableCents, due) / 100).toFixed(2)}`} /></label>
         )}
         {(mode === "CARD" || mode === "SPLIT") && (
           <div className="form-grid">
@@ -368,4 +400,13 @@ function safeMoney(text: string): number | null {
   } catch {
     return null;
   }
+}
+
+
+/** Why the till cannot put this much on a customer's account. */
+function creditProblem(c: Customer): string {
+  if (c.creditLimitCents === 0) return `${c.name} has no credit allowed. A manager can set a limit on the Customers page.`;
+  return c.availableCents <= 0
+    ? `${c.name} is at their credit limit (${formatMoney(c.creditLimitCents)})`
+    : `${c.name} can take only ${formatMoney(c.availableCents)} more on account`;
 }

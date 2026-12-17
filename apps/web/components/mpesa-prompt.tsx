@@ -11,13 +11,6 @@ const LIST_REFRESH_MS = 10_000;
 /** M-Pesa prompts close after about a minute; after this, suggest sending again. */
 const SLOW_AFTER_S = 60;
 
-/**
- * "Send to phone": sends the amount to the customer's phone as an M-Pesa prompt and
- * waits for Safaricom to confirm. When it does, `onPaid` hands the payment to the till,
- * which completes the sale. Paid prompts that never made it onto a sale (the browser
- * closed, the sale failed, the customer paid after the cashier stopped waiting) are
- * listed underneath, so the money is never lost.
- */
 export function MpesaPrompt({ branchId, amountCents, disabled, onPaid, onWaitingChange, useLabel = "Use for this sale" }: {
   branchId: string;
   /** whole shillings: M-Pesa cannot take cents */

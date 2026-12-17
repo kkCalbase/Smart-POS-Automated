@@ -7,6 +7,10 @@ import { MOVEMENT_LABEL } from "./shift-forms";
 const money = (c: number) => formatMoney(c).replace("KES ", "");
 const when = (iso: string) => new Date(iso).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" });
 
+/**
+ * The shift report: an X report while the shift is open (managers only), the Z
+ * report once it is closed. Printable on till paper like a receipt.
+ */
 export function ShiftReport({ shift, settings }: { shift: Shift; settings: BusinessSettings | null }) {
   const s = shift.sales;
   const v = shift.varianceCents;
@@ -32,6 +36,7 @@ export function ShiftReport({ shift, settings }: { shift: Shift; settings: Busin
           <div className="receipt-row"><span>Cash</span><span>{money(s.byMethod!.CASH)}</span></div>
           <div className="receipt-row"><span>M-Pesa</span><span>{money(s.byMethod!.MPESA)}</span></div>
           <div className="receipt-row"><span>Card</span><span>{money(s.byMethod!.CARD)}</span></div>
+          {(s.byMethod!.ACCOUNT ?? 0) !== 0 && <div className="receipt-row"><span>On account</span><span>{money(s.byMethod!.ACCOUNT)}</span></div>}
           {(s.discountCents ?? 0) > 0 && <div className="receipt-row muted"><span>Discounts given</span><span>{money(s.discountCents!)}</span></div>}
           {(s.taxCents ?? 0) > 0 && <div className="receipt-row muted"><span>VAT</span><span>{money(s.taxCents!)}</span></div>}
         </>
@@ -46,6 +51,13 @@ export function ShiftReport({ shift, settings }: { shift: Shift; settings: Busin
               <div className="muted small">{m.reason} · {m.user}</div>
             </div>
           ))}
+          <div className="receipt-rule" />
+        </>
+      )}
+
+      {(shift.accountPaymentsCents ?? 0) > 0 && (
+        <>
+          <div className="receipt-row"><span>Paid off accounts, cash ({shift.accountPaymentsCount})</span><span>+{money(shift.accountPaymentsCents!)}</span></div>
           <div className="receipt-rule" />
         </>
       )}

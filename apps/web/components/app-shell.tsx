@@ -5,12 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { api, ApiError, type Me } from "@/lib/api";
 
-/**
- * The signed-in frame around every back-office page: sidebar, top bar and the
- * current user. It loads /auth/me once and shares it with every page through
- * useMe(), so pages don't each ask "who am I?". If the session is missing or
- * expired, it sends the person to the sign-in page.
- */
 
 interface Session {
   me: Me;
