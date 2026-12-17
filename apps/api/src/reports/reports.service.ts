@@ -6,21 +6,10 @@ import type { RequestContext } from "../common/context.js";
 
 const TZ = "Africa/Nairobi";
 const MAX_DAYS = 366;
-type Method = "CASH" | "MPESA" | "CARD";
+type Method = "CASH" | "MPESA" | "CARD" | "ACCOUNT";
 
 export interface ReportQuery { from: string; to: string; branchId?: string }
 
-/**
- * Reports (Feature 9): read-only figures for managers (reports.view).
- *  - sales count on the day they were made, refunds on the day they were given (Nairobi time)
- *  - takings are what customers paid (after cash rounding); net takings take refunds off
- *  - profit = sales excluding VAT − cost of goods sold. Goods that come back into stock give
- *    their cost back; damaged returns do not. Each sale line remembers its buying price;
- *    older sales use the product's current one, and the report says how much that covers
- *  - the VAT summary is net of refunds, split as the KRA VAT3 return asks: standard-rated,
- *    zero-rated and exempt sales
- *  - buying prices and profit are only shown to people with finance.view_cost
- */
 @Injectable()
 export class ReportsService {
   constructor(@Inject(TenantDb) private readonly tdb: TenantDb) {}
@@ -37,7 +26,7 @@ export class ReportsService {
       const at = (alias: string) => (q.branchId ? sql`and ${sql.raw(alias)}.branch_id = ${q.branchId}::uuid` : sql``);
       const cost = sql.raw("coalesce(l.unit_cost_cents, p.cost_price_cents)");
 
-      // ---------------------------------------------------------------- totals
+      //  totals
       const [s] = await rows<Record<string, string>>(tx, sql`
         select count(*) filter (where status = 'COMPLETED') as count,
                count(*) filter (where status = 'VOIDED') as voided,
@@ -56,7 +45,7 @@ export class ReportsService {
       const refunds = n(r!.amount);
       const revenue = n(s!.net) - n(r!.net);
 
-      // ----------------------------------------------------------------- profit
+      //  profit
       let profit: Record<string, number> | undefined;
       if (canSeeCost) {
         const [c] = await rows<Record<string, string>>(tx, sql`
@@ -80,7 +69,7 @@ export class ReportsService {
         };
       }
 
-      // ------------------------------------------------------------------ daily
+      // daily
       const daily = new Map<string, { date: string; salesCount: number; takingsCents: number; refundsCents: number; netCents: number }>();
       for (const d of eachDay(q.from, q.to)) daily.set(d, { date: d, salesCount: 0, takingsCents: 0, refundsCents: 0, netCents: 0 });
       for (const row of await rows<Record<string, string>>(tx, sql`
@@ -97,8 +86,8 @@ export class ReportsService {
       }
       for (const day of daily.values()) day.netCents = day.takingsCents - day.refundsCents;
 
-      // ------------------------------------------------------- payment methods
-      const byMethod: Record<Method, number> = { CASH: 0, MPESA: 0, CARD: 0 };
+      //  payment methods
+      const byMethod: Record<Method, number> = { CASH: 0, MPESA: 0, CARD: 0, ACCOUNT: 0 };
       for (const row of await rows<Record<string, string>>(tx, sql`
         select p.method, sum(p.amount_cents) as amount from sale_payments p join sales s on s.id = p.sale_id
          where s.status = 'COMPLETED' and ${on("s")} ${at("s")} group by p.method`)) byMethod[row.method as Method] += n(row.amount);
@@ -106,7 +95,22 @@ export class ReportsService {
       for (const row of await rows<Record<string, string>>(tx, sql`
         select method, sum(amount_cents) as amount from refunds r where ${on("r")} ${at("r")} group by method`)) byMethod[row.method as Method] -= n(row.amount);
 
-      // ------------------------------------------------------------ best sellers
+      //  customer accounts
+      const [paidBack] = await rows<Record<string, string>>(tx, sql`
+        select coalesce(-sum(l.amount_cents), 0) as cents, count(*) as count from customer_ledger l
+         where l.kind = 'PAYMENT' and ${on("l")} ${at("l")}`);
+      const [owed] = await rows<Record<string, string>>(tx, sql`
+        select coalesce(sum(balance_cents), 0) as cents, count(*) as count from customers where balance_cents > 0`);
+      const accounts = {
+        /** sold on account in these dates, less refunds put back on accounts */
+        soldOnAccountCents: byMethod.ACCOUNT,
+        /** what customers paid off their accounts in these dates */
+        paidBackCents: n(paidBack!.cents), paymentsCount: n(paidBack!.count),
+        /** right now, whatever dates are chosen: every branch */
+        owedNowCents: n(owed!.cents), customersOwing: n(owed!.count),
+      };
+
+      // best sellers
       const top = await rows<Record<string, string>>(tx, sql`
         with sold as (
           select l.product_id, sum(l.qty_milli) as qty, sum(l.total_cents) as total, sum(l.net_cents) as net,
@@ -130,7 +134,7 @@ export class ReportsService {
           join products p on p.id = product_id
          order by 5 desc, p.name limit 20`);
 
-      // ---------------------------------------------------------------- cashiers
+      //  cashiers
       const cashiers = await rows<Record<string, string>>(tx, sql`
         select u.id, u.full_name as name,
                count(*) filter (where s.status = 'COMPLETED') as count,
@@ -145,7 +149,7 @@ export class ReportsService {
           from shifts sh where sh.status = 'CLOSED' and ${on("sh", "closed_at")} ${at("sh")} group by cashier_id`))
         .map((v) => [v.cashier_id!, v]));
 
-      // ---------------------------------------------------------------- branches
+      //  branches
       const branches = q.branchId ? null : await rows<Record<string, string>>(tx, sql`
         select b.id, b.code, b.name,
                (select count(*) from sales s where s.branch_id = b.id and s.status = 'COMPLETED' and ${on("s")}) as count,
@@ -153,7 +157,7 @@ export class ReportsService {
                (select coalesce(sum(amount_cents), 0) from refunds r where r.branch_id = b.id and ${on("r")}) as refunds
           from branches b order by b.code`);
 
-      // --------------------------------------------------------------------- VAT
+      //  VAT
       const vat = new Map<string, { category: string; salesExVatCents: number; vatCents: number; salesCents: number }>();
       for (const c of ["STANDARD", "ZERO_RATED", "EXEMPT", "NON_VAT"]) vat.set(c, { category: c, salesExVatCents: 0, vatCents: 0, salesCents: 0 });
       for (const row of await rows<Record<string, string>>(tx, sql`
@@ -182,6 +186,7 @@ export class ReportsService {
         },
         daily: [...daily.values()],
         byMethod,
+        accounts,
         topProducts: top.map((t) => ({
           productId: t.id, name: t.name, unit: t.unit, qtyMilli: n(t.qty), salesCents: n(t.total), salesExVatCents: n(t.net),
           ...(canSeeCost && { profitCents: t.has_cost ? n(t.net) - n(t.cogs) : null }),
