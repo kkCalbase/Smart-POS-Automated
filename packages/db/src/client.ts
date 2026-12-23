@@ -21,12 +21,6 @@ export function createDb(pool: pg.Pool): Db {
   return drizzle(pool, { schema });
 }
 
-/**
- * Run `fn` inside a transaction scoped to one tenant. Row-Level Security reads
- * app.tenant_id, which is set with is_local = true so it ends with the
- * transaction and can never leak to the next request on a pooled connection.
- * This is the ONLY way the API should touch tenant data.
- */
 export async function withTenant<T>(db: Db, tenantId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   if (!UUID.test(tenantId)) throw new Error("withTenant: tenantId must be a UUID");
   return db.transaction(async (tx) => {

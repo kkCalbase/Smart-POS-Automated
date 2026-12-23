@@ -18,11 +18,6 @@ export interface ProvisionResult {
   roleIds: Record<string, string>;
 }
 
-/**
- * Create a tenant with its first branch, the default roles, an Owner user and
- * the document sequences, in one transaction. Runs as the admin role; the
- * Sprint 1 onboarding endpoint will wrap this.
- */
 export async function provisionTenant(adminUrl: string, input: ProvisionInput): Promise<ProvisionResult> {
   const client = new pg.Client({ connectionString: adminUrl });
   await client.connect();
