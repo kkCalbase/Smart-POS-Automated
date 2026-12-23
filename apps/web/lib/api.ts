@@ -427,7 +427,6 @@ export interface CustomerDetail extends Customer {
   statement: LedgerEntry[];
 }
 
-/** A payment off an account, laid out for its receipt. */
 export interface CustomerPayment {
   id: string;
   number: string;
