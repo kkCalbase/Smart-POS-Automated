@@ -5,7 +5,9 @@ const optional = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((v) => (v =
 
 const Env = z.object({
   DATABASE_URL: z.string().url(),
-  API_PORT: z.coerce.number().int().positive().default(4000),
+  API_PORT: z.coerce.number().int().positive().default(
+  Number(process.env.PORT) || 4000
+),
   WEB_ORIGIN: z.string().default("http://localhost:3000"),
   SESSION_TTL_HOURS: z.coerce.number().int().positive().max(168).default(12),
   POS_SESSION_TTL_HOURS: z.coerce.number().int().positive().max(720).default(72),
