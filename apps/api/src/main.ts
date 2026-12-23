@@ -8,8 +8,8 @@ loadEnv();
 const config = loadConfig();
 const app = await createApp(config);
 
-const port = Number(process.env.PORT || config.API_PORT);
+const port = Number(process.env.PORT) || config.API_PORT;
 
 await app.listen(port, "0.0.0.0");
 
-console.log(`Kyapta API running on port ${port}`);
+console.log(`Kyapta API listening on port ${port}`);
