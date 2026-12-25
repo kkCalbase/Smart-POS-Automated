@@ -35,12 +35,7 @@ export $(grep -v '^#' .env | xargs)
 pnpm db:migrate && pnpm db:seed    # demo business "demo-duka"
 pnpm build
 pnpm --filter @kyapta/api dev      # http://localhost:4000
-pnpm --filter @kyapta/web dev      # http://localhost:3000
-```
-
-Sign in with business code **demo-duka**, email **owner@demo-duka.test**, password **change-me-please**.
-
-## Tests
+pnpm --filter @kyapta/web dev
 
 ```bash
 export DATABASE_ADMIN_URL=postgres://kyapta_admin:kyapta_admin@localhost:5432/kyapta
