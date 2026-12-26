@@ -30,11 +30,11 @@ Requirements: Node 22+, pnpm 10, Docker (or a local PostgreSQL 16).
 ```bash
 cp .env.example .env
 pnpm install
-pnpm db:up                         # PostgreSQL in Docker
+pnpm db:up                         #
 export $(grep -v '^#' .env | xargs)
-pnpm db:migrate && pnpm db:seed    # demo business "demo-duka"
+pnpm db:migrate && pnpm db:seed    # 
 pnpm build
-pnpm --filter @kyapta/api dev      # http://localhost:4000
+pnpm --filter @kyapta/api dev      #
 pnpm --filter @kyapta/web dev
 
 ```bash
@@ -66,4 +66,4 @@ Each integration test run creates and drops its own database. Covered today (55 
 
 ## Next: Sprint 1
 
-Onboarding endpoint (wraps `provisionTenant`), user and role management screens, warehouses and locations, tenant settings, plans/limits/feature flags, terminal registration.
+Onboarding endpoint (wraps `provisionTenant`), user and role management screens,
