@@ -1,6 +1,3 @@
--- Feature 3: the product catalog. Everything the till sells comes from here.
--- Money is stored in cents (KES 230.00 = 23000), never as decimals.
-
 create table product_categories (
   id          uuid primary key default gen_random_uuid(),
   tenant_id   uuid not null references tenants(id),

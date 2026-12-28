@@ -1,10 +1,4 @@
--- Feature 10: M-Pesa STK push. The till sends a payment prompt to the customer's phone
--- (Safaricom Daraja "Lipa na M-Pesa Online"), and the sale completes once Safaricom
--- confirms the payment.
 
--- Each business connects its own M-Pesa till or paybill. The Daraja keys and passkey
--- are stored encrypted by the API (AES-256-GCM, key in DATA_ENCRYPTION_KEY); the
--- database never sees them in the clear, and the API never sends them back out.
 create table mpesa_settings (
   tenant_id            uuid primary key references tenants(id),
   environment          text not null check (environment in ('SANDBOX','PRODUCTION')),

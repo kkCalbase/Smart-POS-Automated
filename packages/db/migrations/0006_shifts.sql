@@ -1,8 +1,3 @@
--- Feature 6: cash-up. A cashier opens a shift with a float, every sale belongs to a
--- shift, cash taken out or put in is recorded with a reason, and closing the shift
--- compares the counted drawer with what the system expects. The closing report is
--- frozen when the shift closes, so later changes can never rewrite it.
-
 create table shifts (
   id                   uuid primary key default gen_random_uuid(),
   tenant_id            uuid not null references tenants(id),

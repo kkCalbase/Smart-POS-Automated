@@ -20,10 +20,6 @@ function withDatabase(url: string, db: string, user?: { name: string; password: 
   return u.toString();
 }
 
-/**
- * Creates a throwaway database, runs every migration on it and returns an
- * admin URL plus an app-role URL (subject to RLS). Used by integration tests.
- */
 export async function createTestDatabase(): Promise<TestDatabase> {
   loadEnv();
   const base = requireEnv("DATABASE_ADMIN_URL");

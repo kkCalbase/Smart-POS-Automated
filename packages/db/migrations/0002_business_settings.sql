@@ -1,5 +1,3 @@
--- Feature 2: business settings used on every receipt and invoice.
-
 alter table tenants
   add column phone text
     check (phone is null or phone ~ '^\+?[0-9 ]{9,15}$'),

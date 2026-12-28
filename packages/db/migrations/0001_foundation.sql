@@ -1,17 +1,12 @@
--- Kyapta Sprint 0 foundation: tenancy, users & RBAC, sessions, audit log,
--- document numbering, idempotency. Every tenant-owned table is protected by
--- Row-Level Security; the application role cannot bypass it.
-
 create extension if not exists pgcrypto;
 create extension if not exists citext;
 
--- ---------------------------------------------------------------------------
 -- Application role (no superuser, no BYPASSRLS, does not own any table)
--- ---------------------------------------------------------------------------
+
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'kyapta_app') then
-    create role kyapta_app login password 'kyapta_app' nosuperuser nobypassrls nocreatedb nocreaterole;
+    create role kyapta_app login password '1504c321989d1b6476232a10a13d90b633f46a661253944c1baa2476e478dee2' nosuperuser nobypassrls nocreatedb nocreaterole;
   end if;
 end $$;
 
@@ -25,9 +20,6 @@ language sql stable as $$
   select nullif(current_setting('app.tenant_id', true), '')::uuid
 $$;
 
--- ---------------------------------------------------------------------------
--- Tenancy
--- ---------------------------------------------------------------------------
 create table tenants (
   id              uuid primary key default gen_random_uuid(),
   slug            citext not null unique check (slug ~ '^[a-z0-9][a-z0-9-]{2,40}$'),
@@ -51,9 +43,7 @@ create table branches (
   unique (tenant_id, id)
 );
 
--- ---------------------------------------------------------------------------
--- Users and RBAC
--- ---------------------------------------------------------------------------
+
 create table users (
   id               uuid primary key default gen_random_uuid(),
   tenant_id        uuid not null references tenants(id),
@@ -107,9 +97,7 @@ create table user_roles (
 );
 create unique index user_roles_unique on user_roles (user_id, role_id, coalesce(branch_id, '00000000-0000-0000-0000-000000000000'));
 
--- ---------------------------------------------------------------------------
--- Sessions (only the SHA-256 of the token is stored)
--- ---------------------------------------------------------------------------
+
 create table sessions (
   id          uuid primary key default gen_random_uuid(),
   tenant_id   uuid not null,
@@ -124,9 +112,6 @@ create table sessions (
   foreign key (tenant_id, user_id) references users(tenant_id, id) on delete cascade
 );
 
--- ---------------------------------------------------------------------------
--- Append-only audit log with a per-tenant hash chain (spec section 10)
--- ---------------------------------------------------------------------------
 create table audit_logs (
   id           bigserial primary key,
   tenant_id    uuid not null references tenants(id),
@@ -186,9 +171,6 @@ end $$;
 create trigger audit_logs_no_update before update or delete on audit_logs
   for each row execute function forbid_change();
 
--- ---------------------------------------------------------------------------
--- Document numbering: gap-free per tenant + scope (branch/terminal) + type
--- ---------------------------------------------------------------------------
 create table document_sequences (
   tenant_id   uuid not null references tenants(id),
   scope       text not null,          -- e.g. branch code 'HQ' or terminal 'HQ-T01'
@@ -217,9 +199,6 @@ begin
   return v_prefix || lpad(v_value::text, v_pad, '0');
 end $$;
 
--- ---------------------------------------------------------------------------
--- Idempotency keys (offline sync and retried requests, spec section 13)
--- ---------------------------------------------------------------------------
 create table idempotency_keys (
   tenant_id     uuid not null references tenants(id),
   key           text not null check (length(key) between 8 and 200),
@@ -231,9 +210,6 @@ create table idempotency_keys (
   primary key (tenant_id, key)
 );
 
--- ---------------------------------------------------------------------------
--- Row-Level Security: every tenant table, forced, fail-closed
--- ---------------------------------------------------------------------------
 alter table tenants enable row level security;
 alter table tenants force row level security;
 create policy tenant_self on tenants
@@ -260,11 +236,6 @@ grant select on permissions to kyapta_app;
 grant usage on all sequences in schema public to kyapta_app;
 grant execute on function app_tenant_id(), next_document_number(text, text) to kyapta_app;
 
--- ---------------------------------------------------------------------------
--- Pre-tenant lookups. Login and session checks happen before the tenant is
--- known, so they go through narrow SECURITY DEFINER functions instead of
--- opening the tables. They return only what authentication needs.
--- ---------------------------------------------------------------------------
 create or replace function auth_find_user(p_tenant_slug text, p_email text)
 returns table (tenant_id uuid, tenant_status text, user_id uuid, password_hash text,
                user_status text, failed_logins int, locked_until timestamptz)
@@ -289,9 +260,6 @@ revoke all on function auth_find_user(text, text) from public;
 revoke all on function auth_find_session(bytea) from public;
 grant execute on function auth_find_user(text, text), auth_find_session(bytea) to kyapta_app;
 
--- ---------------------------------------------------------------------------
--- Permission catalogue (draft matrix, spec section 10)
--- ---------------------------------------------------------------------------
 insert into permissions (code, description) values
   ('sales.sell',              'Sell and take payment'),
   ('sales.discount_small',    'Give a discount up to the cashier limit'),
