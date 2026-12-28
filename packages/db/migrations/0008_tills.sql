@@ -1,7 +1,3 @@
--- Feature 8: till mode. A manager turns a shop computer into a named till. The browser
--- keeps a secret till key (only its SHA-256 is stored here); with it, cashiers sign in
--- by tapping their name and entering their 4-digit PIN. Removing a till cuts it off.
-
 create table tills (
   id            uuid primary key default gen_random_uuid(),
   tenant_id     uuid not null references tenants(id),

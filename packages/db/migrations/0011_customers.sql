@@ -1,7 +1,3 @@
--- Feature 11: customers and credit sales ("lipa baadaye").
--- A customer can buy on account up to a credit limit the owner sets, and pay back
--- later in cash, M-Pesa or card. Every shilling on an account is a line in an
--- append-only ledger; the balance on the customer is kept in step with it.
 
 create table customers (
   id                  uuid primary key default gen_random_uuid(),

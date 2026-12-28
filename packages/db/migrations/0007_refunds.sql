@@ -1,8 +1,3 @@
--- Feature 7: refunds. A refund returns some or all of what was sold on an earlier sale,
--- at any time, and is recorded as a numbered credit note. Like sales, refunds are
--- written once and never edited. Cash refunds come out of an open till drawer (shift).
-
--- refund lines point at the exact sale line they return
 alter table sale_lines add constraint sale_lines_tenant_id_unique unique (tenant_id, id);
 
 create table refunds (

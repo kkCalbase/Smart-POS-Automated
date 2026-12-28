@@ -1,6 +1,4 @@
--- Feature 5: the till. A sale, its lines and its payments are written once and never
--- edited. A mistake is undone by voiding the sale (with a reason), which puts the
--- stock back; the original record stays for the audit trail and for KRA.
+
 
 create table sales (
   id                   uuid primary key default gen_random_uuid(),
